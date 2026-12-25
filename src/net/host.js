@@ -6,6 +6,7 @@ import { UI } from '../ui.js';
 import { NAMES, RIGS } from '../enemies.js';
 import { store } from '../game.js';
 import { PROTO } from './link.js';
+import { cleanText, allow } from './chat.js';
 
 export const MAX = 2; // сеть и сервер рассчитаны на четверых, но игроков больше двух включим после замеров на настоящих телефонах
 export const COOP = 'last-wagon-coop-1', RATE = 1 / 12, DOWN = 60, REVIVE = 40;
@@ -51,8 +52,10 @@ export class Host extends Party {
     if (!c && this.all.filter(c => c.on).length >= this.max) return no('В комнате уже нет места.'); if (c?.on && c.id !== id) { this.link.kick(c.id); delete this.by[c.id]; }
     if (!c) { const M = this.saved[token]; c = { k: Math.max(...this.all.map(c => c.k)) + 1, token, inv: copy(M?.inv || kit()), pf: { ...M?.pf }, left: 0, P: this.body(M), w: { cd: 0, rel: 0, kick: 0, sw: 1, ads: 0, melee: 0, heal: 0 }, reading: false, dead: 0, dmgDir: null, throwCd: 0, boxCd: 0, hold: 0, useL: null, useT: 0, hurtT: 0, onNote: null, shake: 0, seq: 0, tq: 0 }; c.player = c.P; c.ui = new PeerUI(this, c); this.all.push(c); }
     c.id = id; this.by[id] = c; c.on = true; c.away = false; c.busy = this.playing; c.ready = false; c.touch = !!o.touch; c.input = { touch: c.touch, reset() { }, lock() { }, unlock() { }, pressed: new Set(), keys: new Set() }; c.look = String(o.look || '').slice(0, 24); let n = String(o.name || '').slice(0, 14) || 'Напарник'; if (this.all.some(q => q !== c && q.name === n)) n = n.slice(0, 12) + ' ' + (c.k + 1); c.name = n; c.clock = new Clock(); c.tr = new Track([2, 3]); const m = this.mate(c.k); m.name = n; m.look = c.look; m.hk = '';
-    this.to(c, { t: 'ok', k: c.k, max: this.max }); this.room(); if (this.playing) { this.ui.toast(`${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); }
+    this.to(c, { t: 'ok', k: c.k, max: this.max }); { const L = this.app.chat.L.filter(m => m.k !== undefined).slice(-20); if (L.length) this.to(c, { t: 'chats', L: L.map(m => ({ k: m.k, n: m.own ? this.host.name : m.n, x: m.x })) }); } this.room(); if (this.playing) { this.ui.toast(`${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); }
   }
+  // Чат: хозяин подписывает и рассылает всем, в том числе тем, кто ещё загружается
+  chat(x, c = this.host) { x = cleanText(x); if (!x) return; if (!allow(c)) { const o = { t: 'chat', x: 'Слишком часто. Подождите пару секунд.' }; c === this.host ? this.app.chat.add(o) : this.to(c, o); return; } const o = { t: 'chat', k: c.k, n: c.name, x }; this.app.chat.add(o); for (const q of this.peers()) if (q.on) this.to(q, o); }
   body(M) { return { x: M?.x ?? -13.8, z: M?.z ?? 9.9, y: 1.62, yaw: M?.yaw ?? 1.95, pitch: 0, hp: Math.max(55, M?.hp ?? 100), light: true, sneaking: true, running: false, speed: 0, bob: 0, vx: 0, vz: 0, field: null }; }
   leave(id) {
     const c = this.by[id]; if (!c) return; delete this.by[id]; c.on = false; c.busy = false; if (!this.playing) { this.all = this.all.filter(q => q !== c); this.drop(c.k); this.room(); return; }
@@ -103,7 +106,7 @@ export class Host extends Party {
   msg(id, o) {
     const c = this.by[id]; if (!c) { if (o.t === 'hello') this.hello(id, o); return; } if (Array.isArray(o)) return this.pose1(c, o);
     switch (o.t) {
-      case 'hello': return this.hello(id, o); case 'ready': c.ready = !!o.v; this.room(); return; case 'look': c.look = String(o.look || '').slice(0, 24); c.name = String(o.name || c.name).slice(0, 14); { const m = this.mate(c.k); m.look = c.look; m.name = c.name; m.hk = ''; } this.room(); return;
+      case 'chat': return this.chat(o.x, c); case 'hello': return this.hello(id, o); case 'ready': c.ready = !!o.v; this.room(); return; case 'look': c.look = String(o.look || '').slice(0, 24); c.name = String(o.name || c.name).slice(0, 14); { const m = this.mate(c.k); m.look = c.look; m.name = c.name; m.hk = ''; } this.room(); return;
       case 'away': c.away = !!o.v; if (this.playing && !c.busy) this.say(c, c.away ? `Игра свёрнута: ${c.name}. Поезд подождёт` : `${c.name} снова в игре`); this.dirtyAll = 1; if (c.away) this.voted(1); return; case 'bye': c.bye = 1; return; case 'yes': return this.yes(c);
       case 'in': if (o.tq !== c.tq) return; c.sig = o.sig; if (this.live && !this.same(c)) return; c.busy = false; c.dirty = 1; c.pk = null; if (this.live) for (const n in this.last) this.to(c, { t: 'sec', n, v: JSON.parse(this.last[n]) }); if (this.live && this.dyn.size) this.to(c, { t: 'dyn', L: [...this.dyn].map(([k, v]) => [k, ...JSON.parse(v)]) }); this.say(c, `${c.name} в игре`); return;
     }

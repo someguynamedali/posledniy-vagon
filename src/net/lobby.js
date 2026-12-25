@@ -3,6 +3,7 @@ import { HostLink, CloudHost, GuestLink, cloud, CODE, native, address, PROTO } f
 import { Host, MAX, COOP } from './host.js';
 import { Guest } from './guest.js';
 import { draw } from './qr.js';
+import { Chat } from './chat.js';
 import { me, saveMe } from './editor.js';
 import { cleanName } from '../looks.js';
 import { keyOf } from '../run/plan.js';
@@ -16,7 +17,7 @@ export class Lobby {
     Object.assign(this, o); this.PROTO = PROTO; this.net = null; this.mode = ''; this.L = []; this.max = MAX; const on = (id, fn) => $(id).addEventListener('click', e => { e.preventDefault(); fn(); });
     on('#coop', () => this.home()); on('#coBack', () => { this.keepName(); this.menu(); }); on('#coLook', () => { this.keepName(); this.openLook(() => this.home()); }); on('#coNet', () => this.create(true)); on('#coMake', () => this.create()); on('#rmShare', () => this.share()); on('#coJoin', () => this.join()); on('#jnBack', () => { this.stopFind(); this.home(); }); on('#jnGo', () => this.connect($('#jnAt').value)); on('#rmOut', () => this.quit()); on('#rmReady', () => this.ready()); on('#rmNew', () => this.begin(true)); on('#rmCont', () => this.begin(false)); on('#lsOut', () => this.quit()); on('#lsAgain', () => this.retry()); on('#coGo', () => this.net?.yes());
     $('#jnAt').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); this.connect(e.target.value); } }); addEventListener('keydown', e => { if (e.code === 'KeyY' && !$('#coGo').hidden && this.game.mode === 'play' && !this.game.reading) this.net?.yes(); });
-    window.__room = (k, v) => { if (k === 'found') this.found(v); }; setInterval(() => this.watch(), 1000);
+    this.chat = new Chat(this); window.__room = (k, v) => { if (k === 'found') this.found(v); }; setInterval(() => this.watch(), 1000);
   }
   get busy() { return !!this.net; }
   keepName() { const n = cleanName($('#coName').value); if (n !== me.name) { me.name = n; saveMe(); } }
@@ -24,8 +25,8 @@ export class Lobby {
   // ---------- Хозяин ----------
   create(web) {
     this.keepName(); if (!(web ? cloud() : native()) || this.net) return; if (web) this.stopFind(); this.ak = ''; const h = new Host(this, me, window.__max || MAX), l = new (web ? CloudHost : HostLink)({ join() { }, leave: id => h.leave(id), msg: (id, o) => h.msg(id, o), up: () => { h.room(); this.lostNet(0); if (h.playing) h.sleep(false); }, addr: () => this.addr(), down: () => this.lostNet(1), fail: c => this.failed(h, c) });
-    if (web) { this.net = h; this.link = l; h.open(l); this.mode = 'room'; this.max = h.max; h.room(); this.addr(); this.ui.show('room'); l.start(h.max + 1); return; } const r = l.start(h.max + 1); // одно место в запасе: вернувшийся не ждёт, пока сервер забудет старое соединение
-    if (r.error) { h.link = l; h.end(); this.message('Комната не открылась', `${r.error}. Перезапустите игру и попробуйте ещё раз.`); return; } this.net = h; this.link = l; h.open(l); this.mode = 'room'; this.max = h.max; h.room(); this.addr(); this.ui.show('room');
+    if (web) { this.net = h; this.link = l; h.open(l); this.mode = 'room'; this.max = h.max; h.room(); this.addr(); this.chat.live(true); this.ui.show('room'); l.start(h.max + 1); return; } const r = l.start(h.max + 1); // одно место в запасе: вернувшийся не ждёт, пока сервер забудет старое соединение
+    if (r.error) { h.link = l; h.end(); this.message('Комната не открылась', `${r.error}. Перезапустите игру и попробуйте ещё раз.`); return; } this.net = h; this.link = l; h.open(l); this.mode = 'room'; this.max = h.max; h.room(); this.addr(); this.chat.live(true); this.ui.show('room');
   }
   // Сервер не отвечает, отказал или забыл комнату. Идущий рейс не страдает: хозяин может играть дальше один
   failed(h, c) { if (this.net !== h) return; if (h.playing) { this.ui.hint('Связь с сервером потеряна. Рейс идёт дальше, но товарищ подключиться не сможет.'); return; } this.quit(); this.message('Комната не открылась', c === 4009 ? 'На сервере сейчас слишком много комнат. Попробуйте позже.' : 'Сервер не отвечает. ' + NET); }
@@ -47,7 +48,7 @@ export class Lobby {
   found(L) { if (this.mode !== 'join') return; const u = $('#jnList'); u.textContent = ''; for (const { at, room } of L) { if (room?.game !== 'last-wagon') continue; const b = document.createElement('button'), q = document.createElement('small'), i = room.info || {}; b.textContent = i.name || 'Комната'; q.textContent = i.v !== PROTO ? 'Другая версия игры' : `${at}${room.free ? '' : ' · нет мест'}${i.playing ? ' · уже в пути: ' + i.about : ''}`; b.append(q); b.disabled = i.v !== PROTO; b.addEventListener('click', () => this.connect(at)); u.append(b); } $('#jnNote').textContent = u.children.length ? 'Найдены комнаты. Выберите нужную.' : cloud() ? 'Введите код онлайн-комнаты. В вашей сети Wi-Fi комнат пока не видно.' : 'Пока никого не видно. Проверьте, что комната создана, или введите адрес с экрана хозяина. ' + WIFI; }
   connect(at) { const d = String(at || '').replace(/[\s-]/g, ''), web = cloud() && (CODE.test(d) ? d : /#(\d{6})$/.exec(d)?.[1]), a = web || address(at); if (!a) { $('#jnErr').textContent = cloud() ? 'Код комнаты: шесть цифр. Адрес для игры по Wi-Fi выглядит так: 192.168.1.5:41041' : 'Адрес выглядит так: 192.168.1.5:41041'; return; } if (this.net) return; this.stopFind(); this.web = !!web; if (!web) try { native()?.wifi(true); } catch { } this.lastAt = a; $('#jnErr').textContent = web ? 'Подключаемся… Если сервер спал, это займёт до минуты.' : 'Подключаемся…'; const n = new Guest(this, me); this.net = n; this.in = false; this.sleeping = false; this.dial(); }
   dial() { const n = this.net; if (!n?.client) return; const l = this.link = new GuestLink(this.lastAt, { open: () => n.hi(), msg: (o, v) => { if (this.net === n && this.link === l) n.msg(o, v); }, host: on => { if (this.in) on ? this.wait() : this.wait('Телефон хозяина не отвечает. Ждём его возвращения…'); }, close: c => { if (this.net === n && this.link === l) this.cut(c); } }); n.open(l); }
-  joined() { if (this.web) try { localStorage.setItem('last-wagon-room', this.lastAt); } catch { } this.in = true; this.cutT = 0; if (this.mode !== 'play') { this.mode = 'room'; this.me = 0; this.ui.show('room'); $('#rmQr').hidden = $('#rmShare').hidden = true; $('#rmAt').textContent = this.web ? this.lastAt.slice(0, 3) + ' ' + this.lastAt.slice(3) : this.lastAt; $('#rmHow').textContent = 'Вы в комнате. Нажмите «Готов» и ждите, когда хозяин начнёт рейс.'; } else this.wait('Связь восстановлена. Догоняем поезд…'); }
+  joined() { if (this.web) try { localStorage.setItem('last-wagon-room', this.lastAt); } catch { } this.in = true; this.chat.live(true); this.cutT = 0; if (this.mode !== 'play') { this.mode = 'room'; this.me = 0; this.ui.show('room'); $('#rmQr').hidden = $('#rmShare').hidden = true; $('#rmAt').textContent = this.web ? this.lastAt.slice(0, 3) + ' ' + this.lastAt.slice(3) : this.lastAt; $('#rmHow').textContent = 'Вы в комнате. Нажмите «Готов» и ждите, когда хозяин начнёт рейс.'; } else this.wait('Связь восстановлена. Догоняем поезд…'); }
   ready() { if (!this.net?.client) return; this.me = this.me ? 0 : 1; this.link.send({ t: 'ready', v: this.me }); }
   // Станция пришла от хозяина. fast — та же самая: собирать заново не нужно, только вернуться к его состоянию
   async go(fast) {
@@ -75,8 +76,8 @@ export class Lobby {
   pauseList() { const u = $('#pauseNet'), host = this.net && !this.net.client; u.hidden = !this.net; u.textContent = ''; if (!this.net) return; for (const q of this.L) { const li = document.createElement('li'); li.textContent = q.name + (q.on ? '' : ': нет связи'); if (host && q.k && q.on) li.append(this.kickB(q.k)); u.append(li); } }
   // Приложение свернули или вернули
   hide(v) { const n = this.net; if (!n) return; if (v !== this.hid) { this.hid = v; if (n.client ? this.in : n.playing) n.sleep(v); } }
-  close() { try { native()?.wifi(false); } catch { } this.link = null; this.mode = ''; this.in = this.loading = false; this.ak = ''; }
+  close() { this.chat.live(false); try { native()?.wifi(false); } catch { } this.link = null; this.mode = ''; this.in = this.loading = false; this.ak = ''; }
   quit(x) { const n = this.net, g = this.game; this.unwait(); if (!n) { this.menu(); return; } this.net = null; if (this.ui.panel) this.ui.shut(); const was = g.net === n; n.end(x); g.net = null; g.held = false; this.close(); this.pauseList(); if (was) { this.idleMenu(); } this.menu(); }
-  back(id) { if (id === 'co') this.menu(); else if (id === 'join') { this.stopFind(); this.home(); } else if (id === 'room' || id === 'lost') this.quit(); else return false; return true; }
+  back(id) { if (id === 'chat') this.chat.shut(); else if (id === 'co') this.menu(); else if (id === 'join') { this.stopFind(); this.home(); } else if (id === 'room' || id === 'lost') this.quit(); else return false; return true; }
   ghost(x) { return x === undefined ? road.ghostX() : road.ghostAt(this.game, x); }
 }

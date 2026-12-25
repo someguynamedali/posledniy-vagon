@@ -43,11 +43,13 @@ export class Guest extends Party {
   anim(k, d = 0) { this.op('clip', k, { d }); }
   noise(r) { this.noiseR = Math.max(this.noiseR, r); }
   prompt() { const u = this.u; if (!u) return null; return this.uo ||= { label: u[0], hold: u[1], off: !!u[2], act: () => { this.link.send({ t: 'use', l: u[0] }); this.u = this.uo = null; this.game.input.useHeld = false; } }; }
+  chat(x) { this.link.send({ t: 'chat', x }); }
   yes() { this.link.send({ t: 'yes' }); this.ask({ ...this.vk, me: 1, n: (this.vk?.n || 0) + 1 }); }
   // ---------- Сообщения хозяина ----------
   msg(o, vol) {
     if (vol) return this.snap(o); const g = this.game, ui = this.ui; switch (o.t) {
       case 'hb': return; case 'ok': this.k = o.k; this.max = o.max; this.app.joined(); return; case 'no': return this.app.left(o.x); case 'bye': return this.app.left(o.x); case 'sleep': return this.app.wait('Хозяин свернул игру. Мир стоит и ждёт его.', 1); case 'wake': return this.app.wait();
+      case 'chat': this.app.chat.add(o); return; case 'chats': this.app.chat.all(o.L); return;
       case 'room': this.app.room(o.L, o); { const ids = new Set(); for (const q of o.L) if (q.k !== this.k) { ids.add(q.k); const m = this.mate(q.k); m.name = q.name; m.look = q.look; m.on = !!q.on; m.hk = ''; } for (const id of [...this.mates.keys()]) if (!ids.has(id)) this.drop(id); } return;
       case 'go': this.S0 = o.S; this.tq = o.tq; this.busy = true; this.seq = this.ack = 0; this.need = {}; this.L.length = 0; this.fresh = 1; for (const m of this.mates.values()) m.tr.clear(); this.ask(); this.app.go(keyOf(o.S.run) === g.ch.key && g.mode !== 'loading' && g.mode !== 'menu'); return;
     }

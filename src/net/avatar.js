@@ -6,8 +6,12 @@ import { makeMaterial, dropMaterial } from '../gfx.js';
 import { playerType } from '../bodies.js';
 
 const V3 = THREE.Vector3, sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, lerp = (a, b, k) => a + (b - a) * k, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-// Точки хвата в координатах оружия: запястья правой и левой руки
-const GRIP = { pistol: [[.02, -.075, .115], [-.045, -.09, .09], .4], shotgun: [[.03, -.07, .31], [-.05, -.075, -.24], .22], smg: [[.02, -.085, .135], [-.045, -.17, -.07], .27], rifle: [[.03, -.075, .28], [-.05, -.075, -.23], .22] };
+// Точки хвата в координатах оружия: запястья правой и левой руки. Фигура смотрит вдоль +z, поэтому её правая рука — aL (x < 0), левая — aR
+const GRIP = { pistol: [[.026, -.05, .09], [-.03, -.062, .085]], shotgun: [[.026, -.06, .27], [-.035, -.075, -.08]], smg: [[.026, -.065, .11], [-.03, -.13, .005]], rifle: [[.026, -.06, .25], [-.035, -.075, -.05]] };
+// Развороты кисти в координатах оружия. Обхват: ладонь к рукояти, пальцы вперёд и внутрь, большой палец сверху. Снизу: ладонь вверх, под цевьём
+const quat = (x, y) => { const X = new THREE.Vector3(...x).normalize(), Y = new THREE.Vector3(...y).normalize(), Z = new THREE.Vector3().crossVectors(X, Y).normalize(); Y.crossVectors(Z, X); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); };
+const HOLD = quat([-1, 0, 0], [0, .35, 1]), UNDER = quat([-.25, -1, 0], [-.55, 0, .83]), FREE = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.15, 0, 0));
+const _g = new THREE.Quaternion(), _p = new THREE.Quaternion(), _q = new THREE.Quaternion();
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3(), _m = new THREE.Matrix4(), _n = new THREE.Matrix4(), _x = new V3(1, 0, 0);
 const basis = (m, u, e) => { _e.crossVectors(u, e); return m.makeBasis(u, e, _e); };
 export class Avatar {
@@ -46,15 +50,15 @@ export class Avatar {
     this.show = !!G && d < .35 && !(this.med > 0); if (!G || fall > .02) return;
     // Оружие живёт в координатах груди: стволом вперёд, опущено в покое, поднято к глазам при прицеливании
     const long = this.gun !== 'pistol', R = this.rel > 0 ? 1 - this.rel / this.relD : -1, rl = R >= 0 ? Math.min(sm(R * 6), sm((1 - R) * 6)) : 0, low = (1 - sm(this.sw)) * .9 + (1 - this.up) * (this.speed > 3.4 ? .75 : .5) * (1 - rl), y = r.k.shY - r.k.spine, m = this.gm ||= new THREE.Matrix4(), e = this.ge ||= new THREE.Euler();
-    e.set(-look * .62 * this.up - low * .75 + q * .16 + rl * .18, Math.PI + (long ? .1 : 0) * (1 - this.up) + low * (long ? .55 : .1) - rl * .15 + ml * 1.1, (long ? .1 : 0) * low + rl * .55, 'YXZ');
-    _a.set(lerp(long ? .1 : .07, .055, this.up), y + lerp(-.13, .035, this.up) - low * .16 - rl * .06 + look * .1 * this.up, lerp(.33, .4, this.up) + (long ? -.02 : .1) - q * .07 - low * .07 + ml * .16); m.makeRotationFromEuler(e); m.setPosition(_a);
-    this.reach(aR, fR, hR, _b.fromArray(G[0]).applyMatrix4(m), 1, .55); let L = _c.fromArray(G[1]); if (R >= 0) { const w = Math.sin(Math.PI * Math.max(0, Math.min(1, (R - .08) / .75))), z = Math.sin(R * Math.PI * (this.gun === 'shotgun' ? 2 : 4)); L.set(lerp(L.x, -.1, w), lerp(L.y, -.28 + z * .07, w), lerp(L.z, .14, w)); } this.reach(aL, fL, hL, L.applyMatrix4(m), -1, .35);
-    if (ml) { aL.rotation.x += ml * .2; }
+    e.set(-look * .62 * this.up - low * .75 + q * .16 + rl * .18, Math.PI + (long ? .1 : 0) * (1 - this.up) + low * (long ? .55 : .12) + rl * .15 + ml * 1.1, -(long ? .1 : 0) * low - rl * .45, 'YXZ');
+    _a.set(-lerp(long ? .1 : .06, long ? .085 : .045, this.up), y + lerp(-.13, .035, this.up) - low * .16 - rl * .06 + look * .1 * this.up, lerp(.33, .4, this.up) + (long ? -.02 : .1) - q * .07 - low * .07 + ml * .16); m.makeRotationFromEuler(e); m.setPosition(_a);
+    _g.setFromEuler(e); this.reach(aL, fL, hL, _b.fromArray(G[0]).applyMatrix4(m), -1, .55, HOLD, 0); let L = _c.fromArray(G[1]), w = 0, z = 0; if (R >= 0) { w = Math.sin(Math.PI * Math.max(0, Math.min(1, (R - .08) / .75))); z = Math.sin(R * Math.PI * (this.gun === 'shotgun' ? 2 : 4)); L.set(lerp(L.x, -.09, w), lerp(L.y, -.28 + z * .07, w), lerp(L.z, .14, w)); } this.reach(aR, fR, hR, L.applyMatrix4(m), 1, .35, this.gun === 'pistol' || this.gun === 'smg' ? HOLD : UNDER, w);
+    if (ml) { aR.rotation.x += ml * .2; }
   }
   // Рука дотягивается запястьем до точки в координатах груди; локоть смотрит вниз и наружу
-  reach(A, F, H, p, s, out) {
+  reach(A, F, H, p, s, out, q, free) {
     const k = this.rig.k, l1 = k.a1, l2 = k.a2, o = _d.copy(p).sub(A.position), d = Math.max(.12, Math.min(l1 + l2 - .004, o.length())); o.normalize(); const b = Math.PI - Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2))));
-    const u0 = _a.set(0, -l1 - l2 * Math.cos(b), l2 * Math.sin(b)).normalize(), e0 = _b.set(0, -1, 0).addScaledVector(u0, u0.y).normalize(); basis(_m, u0, e0); _m.transpose(); const e1 = _b.set(s * out, -1, -.15); e1.addScaledVector(o, -e1.dot(o)).normalize(); basis(_n, o, e1); _n.multiply(_m); A.quaternion.setFromRotationMatrix(_n); F.rotation.set(-b, 0, 0); H.rotation.set(-.15, 0, 0);
+    const u0 = _a.set(0, -l1 - l2 * Math.cos(b), l2 * Math.sin(b)).normalize(), e0 = _b.set(0, -1, 0).addScaledVector(u0, u0.y).normalize(); basis(_m, u0, e0); _m.transpose(); const e1 = _b.set(s * out, -1, -.15); e1.addScaledVector(o, -e1.dot(o)).normalize(); basis(_n, o, e1); _n.multiply(_m); A.quaternion.setFromRotationMatrix(_n); F.rotation.set(-b, 0, 0); _p.copy(A.quaternion).multiply(F.quaternion).invert(); H.quaternion.copy(_p).multiply(_g).multiply(q); if (free) H.quaternion.slerp(FREE, free);
   }
   // Оружие рисуется вместе с фигурой, только когда она в кадре
   arm(d) { const m = this.mesh; m.visible = !!this.show && d < 40; if (m.visible) { m.matrixWorld.multiplyMatrices(this.rig.chest.matrixWorld, this.gm); m.matrixWorldNeedsUpdate = false; } }

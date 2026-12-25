@@ -29,6 +29,8 @@ export class Party {
     // Шаги товарища слышны там, где он идёт
     m.foot += m.av.speed * dt * 2.15; if (m.foot > Math.PI) { m.foot = 0; if (!q.down) { const L = g.level; this.quiet(() => g.sound.play(L.inTrain(q.x, 1, q.z) ? q.x < -12.4 ? 'stepT' : 'stepM' : L.zoneAt(q.x, q.z).step || 'step', q, m.av.speed > 3.6 ? 1.1 : .6)); } }
   }
+  // Слова товарища видны и над его головой
+  speak(k, x) { const m = this.mates.get(k); if (!m) return; m.say ||= m.tag.insertBefore(document.createElement('span'), m.tag.lastChild); m.say.textContent = x; clearTimeout(m.sayT); m.sayT = setTimeout(() => { m.say.textContent = ''; }, 7000); }
   quiet(fn) { fn(); }
   // Действие товарища: выстрел, перезарядка, лечение, удар
   clip(id, k, a) { const m = this.mates.get(id), v = m?.av; if (!v) return; if (k === 'shot') { v.fire(a); this.quiet(() => { this.game.sound.play(a, m.st); }); const s = m.st, fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw); this.quiet(() => this.game.puff(s.x + fx * .9, 1.4, s.z + fz * .9, 3, [1, .75, .35], 1.2, .05)); } else CLIP[k]?.(v, a); }
