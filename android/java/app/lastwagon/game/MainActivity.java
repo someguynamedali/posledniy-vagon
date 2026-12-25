@@ -1,6 +1,8 @@
 package app.lastwagon.game;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.os.Build;
@@ -9,15 +11,17 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
-/** Полноэкранная оболочка: игра целиком лежит в assets. Сеть нужна только совместной игре по Wi-Fi (см. Net и Room). */
+/** Полноэкранная оболочка: игра целиком лежит в assets. Сеть нужна только совместной игре (см. Net и Room), микрофон — только голосовому чату. */
 public class MainActivity extends Activity {
     private static final String PAGE = "file:///android_asset/index.html";
     private FrameLayout root;
@@ -26,6 +30,7 @@ public class MainActivity extends Activity {
     private long goneAt;
     private int gone;
     private Net net;
+    private PermissionRequest asked; // игра ждёт ответа о микрофоне
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -77,9 +82,29 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.setWebChromeClient(new WebChromeClient() {
+            // Микрофон просит сама игра, когда игрок включает голосовой чат. Камера и всё остальное не разрешаются никогда
+            @Override public void onPermissionRequest(PermissionRequest r) {
+                boolean mic = false;
+                for (String s : r.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(s)) mic = true;
+                if (!mic || !"file".equals(r.getOrigin().getScheme())) { r.deny(); return; }
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { r.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE }); return; }
+                if (asked != null) asked.deny();
+                asked = r;
+                requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, 1);
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest r) { if (asked == r) asked = null; }
+        });
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl(PAGE);
         web.requestFocus();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] got) {
+        PermissionRequest r = asked;
+        asked = null;
+        if (r != null) if (got.length > 0 && got[0] == PackageManager.PERMISSION_GRANTED) r.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE }); else r.deny();
+        immersive();
     }
 
     /** Третий раз за минуту — памяти не хватает совсем: честно закрываемся, а не перезапускаемся по кругу. */

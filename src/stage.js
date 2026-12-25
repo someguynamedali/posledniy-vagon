@@ -20,8 +20,8 @@ export class Stage {
   clear() { this.list = []; this.of = null; for (const q of this.kinds.values()) if (q.mesh) { q.mesh.count = 0; q.mesh.visible = false; } }
   // Вещи одного вида рисуются одним вызовом. Сама вещь — пустой объект: главы двигают и прячут его, как обычную модель.
   // Буферы переходят со станции на станцию и растут, только если вещей стало больше
-  fill(items, geo) {
-    for (const q of this.kinds.values()) q.need = 0; this.of = items; this.list = Object.values(items);
+  fill(items, geo, more = []) {
+    for (const q of this.kinds.values()) q.need = 0; this.of = items; this.list = [...Object.values(items), ...more];
     for (const i of this.list) { const k = i.d.k; let q = this.kinds.get(k); if (!q) this.kinds.set(k, q = { mesh: null, cap: 0, need: 0, n: 0 }); q.need++; i.kind = q; i.vital = !SMALL.has(k) || !!i.d.n; }
     for (const [k, q] of this.kinds) if (q.need > q.cap) {
       if (q.mesh) { q.mesh.removeFromParent(); q.mesh.dispose(); } q.cap = Math.max(4, q.need); const m = q.mesh = new THREE.InstancedMesh(geo(k), this.mat, q.cap); m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(q.cap * 3), 3); for (const a of [m.instanceMatrix, m.instanceColor]) a.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.matrixAutoUpdate = false; m.count = 0; m.visible = false; const s = m.geometry.boundingSphere; q.r = s.center.length() + s.radius; this.scene.add(m); }

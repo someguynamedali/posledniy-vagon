@@ -18,7 +18,7 @@ const people = L => L.length < 2 ? L[0] || '' : L.slice(0, -1).join(', ') + ' и
 
 export class Host extends Party {
   constructor(app, me, max = MAX) {
-    super(app); this.max = max; this.playing = this.live = false; this.last = {}; this.dyn = new Map(); this.en = new Map(); this.nid = 0; this.n = 0; this.acc = 0; this.snd = []; this.clips = []; this.puffs = []; this.actor = null; this.local = 0; this.dirtyAll = 0; this.over = 0; this.vote = null; this.saved = {}; this.stat = { snap: 0, max: 0 };
+    super(app); this.max = max; this.playing = this.live = false; this.last = {}; this.dyn = new Map(); this.en = new Map(); this.nid = 0; this.n = 0; this.acc = 0; this.snd = []; this.clips = []; this.puffs = []; this.actor = null; this.local = 0; this.dirtyAll = 0; this.over = 0; this.vote = null; this.saved = {}; this.stat = { snap: 0, max: 0 }; this.frozen = false;
     this.host = { k: 0, id: 0, token: me.token, name: me.name || 'Машинист', look: me.look, on: true, ready: true, P: this.game.player, pf: {}, left: 0 }; this.all = [this.host]; this.cur = this.host; this.fc = this.host; this.by = {}; this.patch();
   }
   get client() { return false; } get mine() { return this.cur === this.host; } get remote() { return this.cur !== this.host; }
@@ -45,13 +45,19 @@ export class Host extends Party {
     const g = this.game, N = g.nav; g.fieldT -= dt; if (N.busy) { if (N.step(Math.ceil(dt * 160000))) { const c = this.fc, f = c.P.field; c.P.field = N.back; N.back = f && f.length === N.back.length && f !== g.noiseField ? f : new Int16Array(N.w * N.h); c.fC = N.bs; c.fV = N.ver; if (c === this.host) { g.playerField = c.P.field; g.fieldC = N.bs; g.fieldV = N.ver; } } return; }
     if (g.fieldT > 0) return; const L = this.all.filter(c => this.up(c)); g.fieldT = .28 / Math.max(1, L.length); if (!g.enemies.length || !L.length) return; const c = this.fc = L[(L.indexOf(this.fc) + 1) % L.length], k = N.nearest(c.P.x, c.P.z); if (k < 0) { c.P.field?.fill(-1); c.fC = -1; } else if (k !== c.fC || c.fV !== N.ver || !c.P.field) N.start(k);
   }
+  // ---------- Голос ----------
+  voice(s) { return this.peers().some(c => c.on) && this.link.voice(0, 0, s); } mic(v) { this.host.mic = v; this.room(); }
+  got(k) { const c = this.peers().find(c => c.k === k); if (c) this.to(c, { t: 'vgot' }); }
+  hears(id, s) { const c = this.by[id]; if (!c?.on) return; this.app.voice.hear(c.k, s); for (const q of this.peers()) if (q !== c && q.on) this.link.voice(q.id, c.k, s); }
+  // Был ли в этом рейсе товарищ, который не ушёл сам
+  get company() { return this.peers().some(c => c.on || !c.gone); }
   // ---------- Комната ----------
-  open(link) { this.link = link; this.hb = setInterval(() => { if (link.ok && performance.now() - link.t > 900) link.send(0, { t: 'hb' }); }, 1000); }
+  open(link) { this.link = link; this.hb = setInterval(() => { if (link.ok && performance.now() - link.t > 900) link.send(0, { t: 'hb' }); if (link.ok && ++this.hbN % 3 === 0) { for (const c of this.peers()) if (c.on) this.to(c, { t: 'pi', n: Math.round(performance.now()) }); if (!this.playing) this.room(); } }, 1000); this.hbN = 0; }
   hello(id, o) {
     const no = x => { this.link.send(id, { t: 'no', x }); setTimeout(() => this.link.kick(id), 400); }; if (o.v !== PROTO) return no('Версии игры не совпадают. Установите одинаковую версию на оба телефона.'); const token = String(o.token || '').slice(0, 24) || 'g' + id; let c = this.peers().find(c => c.token === token);
     if (!c && this.all.filter(c => c.on).length >= this.max) return no('В комнате уже нет места.'); if (c?.on && c.id !== id) { this.link.kick(c.id); delete this.by[c.id]; }
     if (!c) { const M = this.saved[token]; c = { k: Math.max(...this.all.map(c => c.k)) + 1, token, inv: copy(M?.inv || kit()), pf: { ...M?.pf }, left: 0, P: this.body(M), w: { cd: 0, rel: 0, kick: 0, sw: 1, ads: 0, melee: 0, heal: 0 }, reading: false, dead: 0, dmgDir: null, throwCd: 0, boxCd: 0, hold: 0, useL: null, useT: 0, hurtT: 0, onNote: null, shake: 0, seq: 0, tq: 0 }; c.player = c.P; c.ui = new PeerUI(this, c); this.all.push(c); }
-    c.id = id; this.by[id] = c; c.on = true; c.away = false; c.busy = this.playing; c.ready = false; c.touch = !!o.touch; c.input = { touch: c.touch, reset() { }, lock() { }, unlock() { }, pressed: new Set(), keys: new Set() }; c.look = String(o.look || '').slice(0, 24); let n = String(o.name || '').slice(0, 14) || 'Напарник'; if (this.all.some(q => q !== c && q.name === n)) n = n.slice(0, 12) + ' ' + (c.k + 1); c.name = n; c.clock = new Clock(); c.tr = new Track([2, 3]); const m = this.mate(c.k); m.name = n; m.look = c.look; m.hk = '';
+    c.id = id; this.by[id] = c; c.on = true; c.gone = 0; c.mic = 'off'; c.rtt = 0; c.away = false; c.busy = this.playing; c.ready = false; c.touch = !!o.touch; c.input = { touch: c.touch, reset() { }, lock() { }, unlock() { }, pressed: new Set(), keys: new Set() }; c.look = String(o.look || '').slice(0, 24); let n = String(o.name || '').slice(0, 14) || 'Напарник'; if (this.all.some(q => q !== c && q.name === n)) n = n.slice(0, 12) + ' ' + (c.k + 1); c.name = n; c.clock = new Clock(); c.tr = new Track([2, 3]); const m = this.mate(c.k); m.name = n; m.look = c.look; m.hk = '';
     this.to(c, { t: 'ok', k: c.k, max: this.max }); { const L = this.app.chat.L.filter(m => m.k !== undefined).slice(-20); if (L.length) this.to(c, { t: 'chats', L: L.map(m => ({ k: m.k, n: m.own ? this.host.name : m.n, x: m.x })) }); } this.room(); if (this.playing) { this.ui.toast(`${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); }
   }
   // Чат: хозяин подписывает и рассылает всем, в том числе тем, кто ещё загружается
@@ -59,9 +65,9 @@ export class Host extends Party {
   body(M) { return { x: M?.x ?? -13.8, z: M?.z ?? 9.9, y: 1.62, yaw: M?.yaw ?? 1.95, pitch: 0, hp: Math.max(55, M?.hp ?? 100), light: true, sneaking: true, running: false, speed: 0, bob: 0, vx: 0, vz: 0, field: null }; }
   leave(id) {
     const c = this.by[id]; if (!c) return; delete this.by[id]; c.on = false; c.busy = false; if (!this.playing) { this.all = this.all.filter(q => q !== c); this.drop(c.k); this.room(); return; }
-    const g = this.game; c.ui.panel = false; c.ui.v = c.ui.close = c.ui.noteDone = null; c.ui.dirty = false; c.reading = false; c.onNote = null; if (c.inv.cans) { const n = c.inv.cans; c.inv.cans = 0; (this.mine ? g.S.inv : this.host.inv).cans += n; this.ui.toast(`Канистры товарища у вас: ${n}`); } this.ui.toast(c.bye ? `${c.name} покидает игру` : `${c.name}: связь потеряна`); c.bye = 0; this.dirtyAll = 1; this.room(); this.voted();
+    const g = this.game; c.ui.panel = false; c.ui.v = c.ui.close = c.ui.noteDone = null; c.ui.dirty = false; c.reading = false; c.onNote = null; if (c.inv.cans) { const n = c.inv.cans; c.inv.cans = 0; (this.mine ? g.S.inv : this.host.inv).cans += n; this.ui.toast(`Канистры товарища у вас: ${n}`); } this.ui.toast(c.bye ? `${c.name} покидает игру` : `${c.name}: связь потеряна`); c.gone = c.bye; c.bye = 0; this.dirtyAll = 1; this.room(); this.voted();
   }
-  room() { const L = this.all.filter(c => c.on || this.playing).map(c => ({ k: c.k, name: c.name, look: c.look, ready: c === this.host || c.ready ? 1 : 0, on: c.on ? 1 : 0 })); this.link?.send(0, { t: 'room', L, playing: this.playing ? 1 : 0, max: this.max, about: this.about || '' }); this.app.room(L); this.link?.about({ name: this.host.name, playing: this.playing ? 1 : 0, about: this.about || '', v: PROTO }); }
+  room() { const L = this.all.filter(c => c.on || this.playing).map(c => ({ k: c.k, name: c.name, look: c.look, ready: c === this.host || c.ready ? 1 : 0, on: c.on ? 1 : 0, mic: c.mic || 'off', ms: c.rtt || 0 })); this.link?.send(0, { t: 'room', L, playing: this.playing ? 1 : 0, max: this.max, about: this.about || '' }); this.app.room(L); this.link?.about({ name: this.host.name, playing: this.playing ? 1 : 0, about: this.about || '', v: PROTO }); }
   to(c, o) { if (c.on) this.link.send(c.id, o); } toIn(o) { for (const c of this.all) if (c.on && c !== this.host && !c.busy) this.link.send(c.id, o); }
   others(c, x) { if (c !== this.host) UI.prototype.toast.call(this.ui, x); for (const q of this.peers()) if (q !== c && !q.busy) this.to(q, { t: 'toast', x }); }
   // ---------- Рейс и станции ----------
@@ -90,6 +96,9 @@ export class Host extends Party {
   revive(c) { if (c.P.hp > 0) return; c.P.hp = REVIVE; c.fell = 0; c.left = 0; c.dirty = 1; const by = this.actor || this.host; if (c === this.host) { this.game.dead = 0; UI.prototype.inv.call(this.ui, this.game); } this.game.sound.play('heal', c.P); this.say(c, `${by.name}: ${c.name} снова на ногах`, `${by.name} помогает вам встать.`); }
   // Лежащего товарища можно поднять: действие видно рядом с ним
   use(add) { for (const c of this.all) if (c !== this.cur && c.on && !c.busy && c.P.hp <= 0) add(c.P.x, .55, c.P.z, `Поднять: ${c.name}`, () => this.revive(c), { hold: 2.6, r: 2.3 }); }
+  // Кому можно передать вещь прямо сейчас. Обе стороны меняются за один раз на телефоне хозяина
+  near() { const P = this.game.player; return this.all.filter(c => c !== this.cur && this.up(c) && hyp(c.P.x - P.x, c.P.z - P.z) < 2.6).map(c => ({ k: c.k, name: c.name })); }
+  gift(k, fn) { if (!this.near().some(q => q.k === k)) return 'far'; const c = this.all.find(c => c.k === k), by = this.cur.name, r = this.with(c, c, () => fn(by)); c.dirty = 1; return r; }
   // ---------- Отправление ----------
   // Поезд трогается, только когда все в вагоне и каждый нажал «Готов»
   mayGo() {
@@ -106,11 +115,11 @@ export class Host extends Party {
   msg(id, o) {
     const c = this.by[id]; if (!c) { if (o.t === 'hello') this.hello(id, o); return; } if (Array.isArray(o)) return this.pose1(c, o);
     switch (o.t) {
-      case 'chat': return this.chat(o.x, c); case 'hello': return this.hello(id, o); case 'ready': c.ready = !!o.v; this.room(); return; case 'look': c.look = String(o.look || '').slice(0, 24); c.name = String(o.name || c.name).slice(0, 14); { const m = this.mate(c.k); m.look = c.look; m.name = c.name; m.hk = ''; } this.room(); return;
+      case 'chat': return this.chat(o.x, c); case 'hello': return this.hello(id, o); case 'mic': c.mic = ['on', 'denied', 'none'].includes(o.v) ? o.v : 'off'; this.room(); return; case 'po': { const v = performance.now() - o.n; if (v >= 0 && v < 20000) c.rtt = Math.max(1, Math.round(c.rtt ? c.rtt * .6 + v * .4 : v)); return; } case 'vgot': if (o.k === 0) this.app.voice.heard(); else this.got(o.k); return; case 'ready': c.ready = !!o.v; this.room(); return; case 'look': c.look = String(o.look || '').slice(0, 24); c.name = String(o.name || c.name).slice(0, 14); { const m = this.mate(c.k); m.look = c.look; m.name = c.name; m.hk = ''; } this.room(); return;
       case 'away': c.away = !!o.v; if (this.playing && !c.busy) this.say(c, c.away ? `Игра свёрнута: ${c.name}. Поезд подождёт` : `${c.name} снова в игре`); this.dirtyAll = 1; if (c.away) this.voted(1); return; case 'bye': c.bye = 1; return; case 'yes': return this.yes(c);
       case 'in': if (o.tq !== c.tq) return; c.sig = o.sig; if (this.live && !this.same(c)) return; c.busy = false; c.dirty = 1; c.pk = null; if (this.live) for (const n in this.last) this.to(c, { t: 'sec', n, v: JSON.parse(this.last[n]) }); if (this.live && this.dyn.size) this.to(c, { t: 'dyn', L: [...this.dyn].map(([k, v]) => [k, ...JSON.parse(v)]) }); this.say(c, `${c.name} в игре`); return;
     }
-    if (!this.playing || !this.live || c.busy) return; const g = this.game;
+    if (!this.playing || !this.live || c.busy || this.frozen) return; const g = this.game;
     switch (o.t) {
       case 'op': c.seq = o.s; c.dirty = 1; if (c.P.hp > 0) this.op(c, o); return;
       case 'use': if (c.P.hp <= 0) return; this.act(c, () => { const u = g.findUse(true), v = u && u.label === o.l ? u : g.useL?.find(q => q.label === o.l && hyp(q.pos.x - c.P.x, q.pos.z - c.P.z) < (q.r || 1.9) + .6); g.useL = null; if (v && !v.off) v.act(); }); c.dirty = 1; c.pk = null; c.ui.flush(); return;
@@ -127,6 +136,7 @@ export class Host extends Party {
       case 'sw': if (i.slots.includes(o.w) && i[o.w]) i.cur = o.w; return;
       case 'heal': if (i.med > 0) { i.med--; P.hp = Math.min(100, P.hp + (g.ch.healer?.(g) ? 80 : 55)); } return;
       case 'hit': this.act(c, () => g.bash()); return;
+      case 'bag': if (['equip', 'drop', 'put', 'get', 'give'].includes(o.w)) this.act(c, () => g.bag.do(o.w, { k: String(o.i), w1: o.w1 === 'g' ? 'g' : '', n: num(o.n, 0, 9999), s: o.s1 | 0, to: o.to | 0 })); return;
       case 'throw': { const f = o.w === 'flare'; if (f ? !i.flares || g.flare : !i.bolts || c.throwCd > 0) return; if (f) i.flares--; else c.throwCd = 1.4; const v = o.v || []; g.shots.push({ kind: f ? 'flare' : 'bolt', x: P.x, y: 1.5, z: P.z, vx: num(v[0], -20, 20), vy: num(v[1], -20, 20), vz: num(v[2], -20, 20), t: 0, n: 0 }); g.sound.play(f ? 'flare' : 'swing', P); return; }
       case 'clip': this.clips.push([c.k, o.w, num(o.d, 0, 4)]); this.clip(c.k, o.w, num(o.d, 0, 4)); return;
     }
@@ -143,7 +153,7 @@ export class Host extends Party {
   tick() {
     const g = this.game, n = ++this.n, P = this.peers().filter(c => c.on && !c.busy); if (!P.length) { this.snd.length = this.clips.length = this.puffs.length = 0; return; }
     const s = this.snapshot(); this.link.snap(s); if (this.snd.length || this.clips.length || this.puffs.length) { this.toIn({ t: 'ev', s: this.snd, a: this.clips, p: this.puffs }); this.snd = []; this.clips = []; this.puffs = []; }
-    const S = g.S, all = this.dirtyAll; this.dirtyAll = 0; this.sec('doors', S.doors); this.sec('it', Object.values(g.items).map(i => i.mesh.visible ? 1 : 0).join('')); if (all || n % 2) { this.sec('npc', g.npcs.map(q => [q.id, NAMES[q.id] || '', RIGS[q.id] || q.id, cm(q.x), cm(q.z), mr(q.rig.root.rotation.y), q.rig.sit ? 1 : 0, cm(q.rig.sitY || 0)])); this.dyns(); }
+    const S = g.S, all = this.dirtyAll; this.dirtyAll = 0; this.sec('doors', S.doors); this.sec('drops', S.drops || []); this.sec('it', Object.values(g.items).map(i => i.mesh.visible ? 1 : 0).join('')); if (all || n % 2) { this.sec('npc', g.npcs.map(q => [q.id, NAMES[q.id] || '', RIGS[q.id] || q.id, cm(q.x), cm(q.z), mr(q.rig.root.rotation.y), q.rig.sit ? 1 : 0, cm(q.rig.sitY || 0)])); this.dyns(); }
     const R = [() => { const f = { ...S.f }; for (const k of PF) delete f[k]; this.sec('f', f); }, () => this.sec('G', S.G), () => { const { hist, plans, names, ...run } = S.run; this.sec('run', { ...run, hist: hist.slice(-6) }); }, () => this.sec('obj', (g.targets || []).map(q => q[1] ? [q[0], cm(q[1].x), cm(q[1].y), cm(q[1].z)] : [q[0]]))]; if (all) R.forEach(f => f()); else R[n % 4]();
     for (const c of P) { if (all || (n + c.k) % 2) this.prompt(c); c.ui.flush(); if (c.dirty) { c.dirty = 0; this.to(c, { t: 'inv', i: c.inv, s: c.seq, hp: c.P.hp }); } }
   }

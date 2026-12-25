@@ -58,8 +58,8 @@ function host(w, P, ip) {
   const old = R.host; R.host = w; clearTimeout(R.t); old?.close(4002); put(w, `!room ${R.code} ${R.key}`); put(w, '!you 0'); each(R, (g, i) => { put(w, '!+' + i); put(g, '!h+'); });
   w.on('message', (d, bin) => {
     w.heard = Date.now(); if (bin || !rate(w, d.length, 150, 400 << 10) || R.host !== w) return; const m = d.toString(); if (m.length < 2) return;
-    if (m[0] === '!') { if (m[1] === 'x') R.g[+m[2]]?.close(4006); else if (m === '!l1') R.locked = true; else if (m === '!l0') R.locked = false; else if (m === '!q') shut(R); return; }
-    const to = m.charCodeAt(0) - 48, body = m.slice(1), vol = body[0] === '~', one = g => { if (g && !(vol && g.bufferedAmount > STALE)) put(g, body); }; // отставшему гостю старые снимки мира не копятся
+    if (m[0] === '!') { if (m === '!p') put(w, '!p'); else if (m[1] === 'x') R.g[+m[2]]?.close(4006); else if (m === '!l1') R.locked = true; else if (m === '!l0') R.locked = false; else if (m === '!q') shut(R); return; }
+    const to = m.charCodeAt(0) - 48, body = m.slice(1), vol = body[0] === '~' || body[0] === '^', one = g => { if (g && !(vol && g.bufferedAmount > STALE)) put(g, body); }; // отставшему гостю старые снимки мира не копятся
     if (to === 0) each(R, one); else if (to > 0 && to <= R.max) one(R.g[to]);
   });
   w.on('close', () => { if (R.host !== w) return; R.host = null; each(R, g => put(g, '!h-')); R.t = setTimeout(() => shut(R), WAIT); });
@@ -68,7 +68,7 @@ function host(w, P, ip) {
 function guest(w, code, ip) {
   if (blocked(ip)) return w.close(4010); const R = CODE.test(code) ? rooms.get(code) : null; if (!R) { miss(ip); return w.close(4007); } if (!R.host) return w.close(4003); if (R.locked) return w.close(4004);
   let i = 1; while (i <= R.max && R.g[i]) i++; if (i > R.max) return w.close(4005); R.g[i] = w; put(w, '!you ' + i); put(R.host, '!+' + i);
-  w.on('message', (d, bin) => { w.heard = Date.now(); if (bin || d.length > GUEST_MAX || !rate(w, d.length, 120, 60 << 10)) return; if (R.g[i] === w) put(R.host, i + d.toString()); });
+  w.on('message', (d, bin) => { w.heard = Date.now(); if (bin || d.length > GUEST_MAX || !rate(w, d.length, 120, 60 << 10)) return; if (R.g[i] !== w) return; const m = d.toString(); if (m === '!p') return put(w, '!p'); if (m[0] === '^' && R.host?.bufferedAmount > STALE) return; put(R.host, i + m); });
   w.on('close', () => { if (R.g[i] !== w) return; R.g[i] = null; put(R.host, '!-' + i); });
 }
 // Средний поток за пять секунд; кратковременный всплеск после обрыва допустим

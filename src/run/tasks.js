@@ -12,8 +12,8 @@ export const medCap = run => has(run, 'store') ? 6 : 4;
 // ---------- Награды ----------
 export function fuel(g, n) { const S = g.S, cap = tankCap(S.run), k = Math.min(n, Math.max(0, cap - S.f.fuel)); S.f.fuel += k; S.inv.cans += n - k; g.sound.play('pour', { x: -8, z: 8.4 }); g.ui.toast(`Топливо +${n}: в баке ${S.f.fuel}/${cap}`); }
 export function pay(g, o) {
-  const S = g.S, run = S.run, i = S.inv, t = []; if (o.parts) { S.G.parts += o.parts; t.push(`Детали +${o.parts}`); } if (o.rare) { run.rare += o.rare; t.push(`Редкие детали +${o.rare}`); } if (o.med) { const k = Math.min(o.med, medCap(run) - i.med); i.med += Math.max(0, k); t.push(k > 0 ? 'Аптечка' : 'Аптечки не помещаются'); } if (o.flares) { i.flares += o.flares; t.push('Сигнальные патроны'); }
-  if (o.ammo) { g.each(() => { const i = g.S.inv; for (const [w, n] of [['pistol', 10], ['shotgun', 4], ['smg', 24], ['rifle', 3]]) if (i[w]) i.res[w] = Math.min(g.maxOf(w), i.res[w] + n * o.ammo); g.ui.inv(g); }); t.push('Патроны ко всему оружию'); } if (o.fuel) fuel(g, o.fuel); for (const x of t) g.ui.toast(x); g.sound.play('pick'); g.ui.inv(g);
+  const S = g.S, run = S.run, i = S.inv, t = []; if (o.parts) { S.G.parts += o.parts; t.push(`Детали +${o.parts}`); } if (o.rare) { run.rare += o.rare; t.push(`Редкие детали +${o.rare}`); } if (o.med && g.bag.gain('med', o.med)) t.push('Аптечка'); if (o.flares && g.bag.gain('flares', o.flares)) t.push('Сигнальные патроны');
+  if (o.ammo) { g.each(() => { const i = g.S.inv; for (const [w, n] of [['pistol', 10], ['shotgun', 4], ['smg', 24], ['rifle', 3]]) if (i[w]) g.bag.gain(w, n * o.ammo); g.ui.inv(g); }); t.push('Патроны ко всему оружию'); } if (o.fuel) fuel(g, o.fuel); for (const x of t) g.ui.toast(x); g.sound.play('pick'); g.ui.inv(g);
 }
 const save = g => { if (g.player.hp > 0) g.checkpoint(true); g.updateObjectives(); };
 // Человек соглашается ехать. Если мест нет, он благодарит и уходит своей дорогой

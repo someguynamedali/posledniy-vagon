@@ -1,0 +1,20 @@
+// Расположение сенсорных кнопок. Игрок перетаскивает настоящие кнопки, место хранится отступами от правого нижнего угла.
+// Кнопки не могут уйти за край экрана, под вырез или перекрыть друг друга.
+const $ = s => document.querySelector(s), KEYS = ['fire', 'aim', 'reload', 'melee', 'swap', 'med', 'light', 'throw', 'flare', 'use', 'mic'], el = k => $('#touch .' + k);
+export class Layout {
+  constructor(set, keep) {
+    this.set = set; this.keep = keep; this.d = null; const T = $('#touch'), opt = { passive: false }; for (const t of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) T.addEventListener(t, e => { if (this.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, { passive: false, capture: true });
+    T.addEventListener('pointerdown', e => { const b = this.on && e.target.closest?.('.btn'); if (!b) return; e.preventDefault(); const r = b.getBoundingClientRect(); this.d = { b, k: KEYS.find(k => b.classList.contains(k)), dx: e.clientX - r.right, dy: e.clientY - r.bottom, id: e.pointerId, old: [b.style.getPropertyValue('--x'), b.style.getPropertyValue('--y')] }; try { T.setPointerCapture(e.pointerId); } catch { } b.classList.add('down'); }, opt);
+    T.addEventListener('pointermove', e => { const d = this.d; if (!d || e.pointerId !== d.id) return; this.put(d.b, innerWidth - (e.clientX - d.dx), innerHeight - (e.clientY - d.dy)); d.b.classList.toggle('bad', this.hits(d.b)); }, opt);
+    const up = e => { const d = this.d; if (!d || e.pointerId !== d.id) return; this.d = null; d.b.classList.remove('down', 'bad'); if (this.hits(d.b)) { d.b.style.setProperty('--x', d.old[0]); d.b.style.setProperty('--y', d.old[1]); if (!d.old[0]) { d.b.style.removeProperty('--x'); d.b.style.removeProperty('--y'); } $('#layT').textContent = 'Кнопки не должны перекрывать друг друга'; return; } $('#layT').textContent = 'Перетащите кнопки, как удобно'; (this.set.lay ||= {})[d.k] = [parseFloat(d.b.style.getPropertyValue('--x')), parseFloat(d.b.style.getPropertyValue('--y'))]; this.keep(); }; T.addEventListener('pointerup', up); T.addEventListener('pointercancel', up);
+    $('#layR').addEventListener('click', () => { this.set.lay = {}; this.apply(); this.keep(); }); $('#layOk').addEventListener('click', () => this.shut());
+  }
+  // Поля с вырезом экрана: их сообщает сам CSS
+  safe() { const s = getComputedStyle($('#layBar')); return { r: parseFloat(s.marginRight) || 0, b: parseFloat(s.marginBottom) || 0, l: parseFloat(s.marginLeft) || 0, t: parseFloat(s.marginTop) || 0 }; }
+  put(b, right, bottom) { const z = this.safe(), w = b.offsetWidth, k = this.set.bs, x = Math.max(4, Math.min(innerWidth - z.l - z.r - w - 4, right - z.r)), y = Math.max(4, Math.min(innerHeight - z.t - z.b - w - 4, bottom - z.b)); b.style.setProperty('--x', Math.round(x / k * 10) / 10 + 'px'); b.style.setProperty('--y', Math.round(y / k * 10) / 10 + 'px'); }
+  hits(b) { const a = b.getBoundingClientRect(), R = a.width / 2, x = a.left + R, y = a.top + R; for (const q of [...KEYS.map(el), $('#bPause'), $('#bBag'), $('#bChat')]) { if (q === b) continue; const c = q.getBoundingClientRect(); if (c.width && Math.hypot(c.left + c.width / 2 - x, c.top + c.height / 2 - y) < R + c.width / 2 - 3) return true; } return false; }
+  // Сохранённые места; если экран стал меньше или кнопки крупнее, они остаются в его пределах
+  apply() { const L = this.set.lay || {}, z = this.safe(), k = this.set.bs; for (const q of KEYS) { const b = el(q), v = L[q]; if (!Array.isArray(v) || !v.every(Number.isFinite)) { b.style.removeProperty('--x'); b.style.removeProperty('--y'); continue; } const w = parseFloat(getComputedStyle(b).getPropertyValue('--s')) * k; this.put(b, Math.min(v[0] * k, innerWidth - z.l - z.r - w) + z.r, Math.min(v[1] * k, innerHeight - z.t - z.b - w) + z.b); } }
+  open(back) { this.on = true; this.back = back; $('#layT').textContent = 'Перетащите кнопки, как удобно'; document.body.classList.add('laying'); this.apply(); }
+  shut() { this.on = false; document.body.classList.remove('laying'); this.back?.(); }
+}

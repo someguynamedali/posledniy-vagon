@@ -27,12 +27,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * Сообщения хозяина начинаются с адресата: «0» — всем, «1»…«9» — одному гостю, «!» — команда серверу.
  * «~» после адресата помечает снимок мира: если прежний снимок ещё не ушёл, он заменяется новым.
+ * «^» помечает кусочек голоса: если у получателя уже очередь, кусочек выбрасывается. «!p» — проверка связи, сервер отвечает тем же.
  * К сообщению гостя сервер добавляет спереди его номер. Свои сообщения сервер начинает с «!».
  */
 public class Room {
     public interface Page { InputStream open() throws IOException; }
     public static final int PORT = 41041;
-    private static final int QUIET = 9000, HEAD = 8192, GUEST_MAX = 64 << 10, HOST_MAX = 2 << 20, QUEUE = 4 << 20;
+    private static final int LAG = 24 << 10, QUIET = 9000, HEAD = 8192, GUEST_MAX = 64 << 10, HOST_MAX = 2 << 20, QUEUE = 4 << 20;
 
     private final Page page;
     private final int max;
@@ -196,14 +197,14 @@ public class Room {
     private void fromHost(byte[] m) throws IOException {
         if (m.length < 2) return;
         if (m[0] == '!') { command(new String(m, 1, m.length - 1, "UTF-8")); return; }
-        boolean vol = m[1] == '~';
+        boolean vol = m[1] == '~', voice = m[1] == '^';
         byte[] body = new byte[m.length - 1];
         System.arraycopy(m, 1, body, 0, body.length);
         int to = m[0] - '0';
-        if (to == 0) { for (Peer g : peers()) g.send(1, body, vol); return; }
+        if (to == 0) { for (Peer g : peers()) if (!voice || !g.late()) g.send(1, body, vol); return; }
         Peer g = null;
         synchronized (guests) { if (to > 0 && to <= max) g = guests[to]; }
-        if (g != null) g.send(1, body, vol);
+        if (g != null && !(voice && g.late())) g.send(1, body, vol);
     }
 
     private void command(String c) {
@@ -235,6 +236,8 @@ public class Room {
                 q.notifyAll();
             }
         }
+
+        boolean late() { synchronized (q) { return size > LAG; } }
 
         void bye(int code) {
             synchronized (q) { if (!closing) { if (code > 0) q.add(new Frame(8, new byte[]{(byte) (code >> 8), (byte) code}, false)); closing = true; q.notifyAll(); } }
@@ -278,7 +281,8 @@ public class Room {
                 boolean fin = (a & 128) != 0;
                 if (!fin || part != null) { if (part == null) part = new ByteArrayOutputStream(); part.write(d); if (part.size() > limit) return; if (!fin) continue; d = part.toByteArray(); part = null; }
                 if (asHost) fromHost(d);
-                else { Peer h = host; if (h != null) { byte[] m = new byte[d.length + 1]; m[0] = (byte) ('0' + id); System.arraycopy(d, 0, m, 1, d.length); h.send(1, m, false); } }
+                else if (d.length == 2 && d[0] == '!' && d[1] == 'p') text("!p");
+                else { Peer h = host; if (h != null && !(d.length > 0 && d[0] == '^' && h.late())) { byte[] m = new byte[d.length + 1]; m[0] = (byte) ('0' + id); System.arraycopy(d, 0, m, 1, d.length); h.send(1, m, false); } }
             }
         }
     }

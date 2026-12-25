@@ -11,6 +11,7 @@ import { pace } from './pace.js';
 import { UPS } from './content.js';
 import { nextTalk, idleLine, banter } from './stories.js';
 import { Atmo } from './atmo.js';
+import { Bag } from './bag.js';
 
 export const WPN = {
   pistol: { name: 'Пистолет', mag: 8, dmg: 30, head: 2.3, pel: 1, spread: .018, ads: .004, cd: .28, rel: 1.45, kick: .028, noise: 21, max: 64 },
@@ -39,8 +40,8 @@ export const store = {
   del(k) { this.wait.delete(k); delete this.mem[k]; try { localStorage.removeItem(k); } catch { this.ok = false; } },
 };
 const G0 = () => ({ parts: 0, cond: { eng: 70, hull: 80, el: 75 }, up: {}, crew: {}, q: {}, dec: {}, h: {}, talk: {}, told: {}, ev: {}, spare: 0 });
-const perCh = () => ({ f: { fuel: 0 }, got: [], dead: [], doors: [], spawned: [], fired: [], loc: 0, locs: {} });
-const LOC = ['got', 'dead', 'doors', 'spawned'];
+const perCh = () => ({ f: { fuel: 0 }, got: [], dead: [], doors: [], spawned: [], drops: [], fired: [], loc: 0, locs: {} });
+const LOC = ['got', 'dead', 'doors', 'spawned', 'drops'];
 export const levelOf = s => s?.loc || s?.ch || 1; // локация внутри главы загружается как отдельный уровень
 export const fresh = () => ({ v: 1, ch: 1, ph: 'st', ...perCh(), inv: { pistol: null, shotgun: null, smg: null, rifle: null, slots: [], res: { pistol: 0, shotgun: 0, smg: 0, rifle: 0 }, med: 0, cans: 0, cur: null, flares: 0, bolts: 0 }, G: G0(), hp: 100, x: -29.1, z: -6.4, yaw: -1.9, st: { time: 0, shots: 0, hits: 0, kills: 0, deaths: 0, notes: 0, ct: {} } });
 // Снаряжение по умолчанию, если глава выбрана из меню без сохранения
@@ -50,7 +51,7 @@ export class Game {
   constructor(level, ch, scene, camera, input, sound, ui, settings) {
     Object.assign(this, { scene, camera, input, sound, ui, settings }); this.time = 0; this.mode = 'menu'; this.enemies = []; this.phantoms = []; this.npcs = []; this.shots = []; this.noiseField = null; this.fieldT = 0; this.maxEnemies = 5; this.items = {};
     this.player = { x: 0, z: 0, yaw: 0, pitch: 0, hp: 100, light: false, sneaking: false, bob: 0, vx: 0, vz: 0 }; this.S = fresh(); this.probe = { value: new V3(.2, .2, .2) }; this.queue = []; this.timers = []; this.shake = 0; this.doorT = 0;
-    this.stage = new Stage(scene); this.useT = this.useN = 0; this.useL = null; this.fieldC = this.noiseC = this.fieldV = this.noiseV = -1; this.buildItems(); this.buildWeapons(); this.buildFx(); this.atmo = new Atmo(this); this.rumble = 0; camera.rotation.order = 'YXZ'; this.setLevel(level, ch);
+    this.stage = new Stage(scene); this.useT = this.useN = 0; this.useL = null; this.fieldC = this.noiseC = this.fieldV = this.noiseV = -1; this.buildItems(); this.buildWeapons(); this.buildFx(); this.bag = new Bag(this); this.atmo = new Atmo(this); this.rumble = 0; camera.rotation.order = 'YXZ'; this.setLevel(level, ch);
   }
   // Профиль графики: сколько врагов, частиц, клубов пара и теней допускается одновременно
   quality(Q) { this.maxEnemies = Q.en; this.pN = Q.parts; this.mN = Q.mist; this.parts.geometry.setDrawRange(0, Q.parts); this.mist.geometry.setDrawRange(0, Q.mist); this.stage.shade = Q.shadow; this.atmo.quality(Q); G.uLow.value = Q.simple ? .045 : 0; }
@@ -60,7 +61,7 @@ export class Game {
     const L = this.cast(this.ch), T = [...new Set(Object.values(this.ch.items || {}).map(d => d.k))], n = L.length * 3 + T.length; pace.start();
     for (let i = 0; i < n; i++) { if (i < L.length * 3) bodyPart(L[i / 3 | 0], i % 3); else this.itemGeo(T[i - L.length * 3]); if (pace.due()) { await cb?.(i / n); if (pace.due()) await pace.rest(); } } this.goods();
   }
-  goods() { if (this.stage.of !== this.items) this.stage.fill(this.items, this.itemGeo); }
+  goods() { this.bag.lay(); }
   meshes() { const L = [...this.cast(this.ch).flatMap(bodyGeo), ...this.stage.meshes()]; this.view.traverse(o => { if (o.isMesh) L.push(o.geometry); }); return L; }
   flush() { store.flush(); }
   setLevel(level, ch) {
@@ -126,7 +127,7 @@ export class Game {
   // Станция рейса, на которой он сейчас. Номер удачной раскладки сразу уходит в сохранение: после перезагрузки станция та же
   runAt() { return this.runSave()?.run; }
   pinRun(run) { if (this.net?.client) return; const s = this.runSave(); if (s && s.run.idx === run.idx && s.run.seed === run.seed && s.run.node.salt !== run.node.salt) { s.run.node.salt = run.node.salt; store.set(this.runKey, JSON.stringify(s)); } }
-  nextStop() { const S = this.S, run = S.run, P = this.player; run.tank = S.f.fuel; const c = S.G.cond; run.low = (c.eng + c.hull + c.el) / 3 < 50 ? 1 : 0; if (!depart(run)) { run.way = 0; depart(run); } const N = { ...S, ...perCh(), ch: 90, ph: 'in', hp: Math.max(60, P.hp), x: P.x, z: P.z, yaw: P.yaw }; N.f.fuel = run.tank; N.f.lamp = 1; N.inv = { ...S.inv, cans: Math.min(2, S.inv.cans) }; this.net?.pack(N, true); this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(90); }
+  nextStop() { this.bag.sweep(); const S = this.S, run = S.run, P = this.player; run.tank = S.f.fuel; const c = S.G.cond; run.low = (c.eng + c.hull + c.el) / 3 < 50 ? 1 : 0; if (!depart(run)) { run.way = 0; depart(run); } const N = { ...S, ...perCh(), ch: 90, ph: 'in', hp: Math.max(60, P.hp), x: P.x, z: P.z, yaw: P.yaw }; N.f.fuel = run.tank; N.f.lamp = 1; N.inv = { ...S.inv, cans: Math.min(2, S.inv.cans) }; this.net?.pack(N, true); this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(90); }
   newGame() { store.del(SAVE); this.S = fresh(); this.applyState(); this.wake = 4.2; this.checkpoint(true); }
   begin(S) { this.S = S; store.set(this.slot, JSON.stringify(S)); if (!S.run) store.set('last-wagon-ch-' + S.ch, JSON.stringify(S)); } // начало главы
   chapterState(n) { try { const s = JSON.parse(store.get('last-wagon-ch-' + n)); if (s?.ch === n) return this.norm(s); } catch { } return n === 1 ? fresh() : preset(n); }
@@ -138,7 +139,7 @@ export class Game {
   // Прежний уровень выгружается целиком, новый строится заново
   travel(to, x, z, yaw) { const S = this.S, id = levelOf(S), P = this.player; if (this.mode !== 'play' || P.hp <= 0) return; (S.locs ||= {})[id] = Object.fromEntries(LOC.map(k => [k, S[k]])); const n = S.locs[to] || {}; for (const k of LOC) S[k] = n[k] || []; S.loc = to === S.ch ? 0 : to; S.x = x; S.z = z; S.yaw = yaw; S.hp = P.hp; this.mode = 'loading'; this.input.reset(); store.set(SAVE, JSON.stringify(S)); this.onChapter(to, 1); }
   // Переход к следующей главе: общее переносится, местное сбрасывается
-  nextChapter(to) { const S = this.S, inv = S.inv, n = to || this.ch.next || S.ch + 1, P = this.player; const N = { ...S, ...perCh(), ch: n, ph: 'in', hp: Math.max(60, P.hp), x: clamp(P.x, -25, -4.5), z: P.z, yaw: P.yaw }; N.f.lamp = 1; N.inv = { ...inv, cans: 0 }; if (n > 2 && N.inv.slots.length < 2) { N.inv.shotgun ||= { mag: 5 }; N.inv.slots = [...N.inv.slots, 'shotgun']; N.inv.res = { ...inv.res, shotgun: Math.max(inv.res.shotgun, 8) }; N.f.gun = 1; } N.G = S.G; this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(n); }
+  nextChapter(to) { this.bag.sweep(); const S = this.S, inv = S.inv, n = to || this.ch.next || S.ch + 1, P = this.player; const N = { ...S, ...perCh(), ch: n, ph: 'in', hp: Math.max(60, P.hp), x: clamp(P.x, -25, -4.5), z: P.z, yaw: P.yaw }; N.f.lamp = 1; N.inv = { ...inv, cans: 0 }; if (n > 2 && N.inv.slots.length < 2) { N.inv.shotgun ||= { mag: 5 }; N.inv.slots = [...N.inv.slots, 'shotgun']; N.inv.res = { ...inv.res, shotgun: Math.max(inv.res.shotgun, 8) }; N.f.gun = 1; } N.G = S.G; this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(n); }
   applyState() { // мир полностью восстанавливается из S
     this.net?.restore?.(); const S = this.S, L = this.level, P = this.player; for (const e of [...this.enemies, ...this.phantoms, ...this.npcs]) e.rig.dispose(); this.enemies = []; this.phantoms = []; this.npcs = [];
     this.queue = []; this.timers = []; this.talkAsk = null; this.def = null; this.ride = null; this.wake = 0; this.dead = 0; this.shake = 0; this.tension = 0; this.hold = 0; this.boxCd = 0; this.dmgDir = null; this.ui.clear(); this.atmo.reset(); this.rumble = 0; this.reading = false; this.sub = null; this.shots = []; this.flare = null; this.flareM.visible = false; this.boltM.forEach(m => m.visible = false); this.throwCd = 0; this.trainDark = 0; this.staticT = 0; this.wind = 0; this.mask = 1; this.lightTarget = null; this.whiteT = 0; this.useL = null; this.useT = 0; this.goods(); this.pl.fill(0); this.mt.fill(0); this.pLive = this.mLive = 0; this.parts.visible = this.mist.visible = false;
@@ -170,8 +171,8 @@ export class Game {
   showUps() { const u = this.S.G.up, m = this.level.ups; this.uScan.value = u.scan ? 1 : 0; m.armor.visible = !!u.armor; m.store.visible = !!u.store; m.lamps.visible = !!u.lamps; m.pump.visible = !!u.engine; m.tools.visible = !!(u.reload || u.mag || u.stab); const q = this.S.G.q, c = this.S.G.crew; m.sLida.visible = !!(q.lida && c.lida); m.sMisha.visible = !!(q.tin && c.lida); m.sPlate.visible = q.plate === 'door'; m.sBag.visible = !!(q.vera && c.vera); }
   refreshProbes() { const L = this.level; for (const id in this.items) { const i = this.items[id]; if (i.mesh.visible) L.probe(i.pos.x, i.pos.y + .15, i.pos.z, i.probe.value); } for (const id in L.doors) { const d = L.doors[id]; L.probe(d.pos.x + (d.mesh.rotation.y ? 0 : 0) + (Math.abs(d.base) > 1 ? .25 : 0), 1.6, d.pos.z + (Math.abs(d.base) > 1 ? 0 : .25), d.probe.value); } for (const id in L.sh) { const g = L.sh[id]; L.probe(g.pos.x - (g.pos.z > 8 ? .4 : 0), 1.6, g.pos.z > 8 ? 7.6 : g.pos.z + .4, g.probe.value); } for (const id in L.dyn) { const d = L.dyn[id]; d.mesh.getWorldPosition(_w); L.probe(_w.x + (d.px || 0), d.py ?? 1.2, _w.z + (d.pz || 0), d.probe.value); } for (const d of L.tdoors) { L.probe(d.x, 1.4, 8.2, d.probe.value); d.probe.value.multiplyScalar(.5); } }
   refreshGlint() { // место под блики выделяется один раз и растёт, только если вещей стало больше
-    let m = Object.keys(this.items).length, g = this.glint.geometry, n = 0; if (m > this.glintN) { this.glintN = m = Math.max(m, 48); g.dispose(); g = this.glint.geometry = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m * 3), 3)); g.setAttribute('ph', new THREE.BufferAttribute(Float32Array.from({ length: m }, (_, i) => i * 1.7), 1)); }
-    const q = g.attributes.position; for (const id in this.items) { const i = this.items[id]; if (i.mesh.visible) q?.setXYZ(n++, i.pos.x, i.pos.y + .08, i.pos.z); } if (q) q.needsUpdate = true; g.setDrawRange(0, n); this.glint.visible = n > 0; }
+    let m = Object.keys(this.items).length + this.bag.floor.length, g = this.glint.geometry, n = 0; if (m > this.glintN) { this.glintN = m = Math.max(m, 48); g.dispose(); g = this.glint.geometry = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(m * 3), 3)); g.setAttribute('ph', new THREE.BufferAttribute(Float32Array.from({ length: m }, (_, i) => i * 1.7), 1)); }
+    const q = g.attributes.position; for (const id in this.items) { const i = this.items[id]; if (i.mesh.visible) q?.setXYZ(n++, i.pos.x, i.pos.y + .08, i.pos.z); } for (const i of this.bag.floor) q?.setXYZ(n++, i.pos.x, .16, i.pos.z); if (q) q.needsUpdate = true; g.setDrawRange(0, n); this.glint.visible = n > 0; }
   // ---------- Геометрия мира ----------
   // mover — подвижная площадка (поворотный круг): стоящих на ней стены не касаются, пока она едет
   // Перебираются только коробки своей клетки сетки. Результат — один и тот же объект, забирать его надо сразу
@@ -221,7 +222,8 @@ export class Game {
   interactables(near = false) {
     const S = this.S, f = S.f, L = this.level, out = [], c = this.ch, inv = S.inv, P = this.player, far = (x, z) => near && (x - P.x) ** 2 + (z - P.z) ** 2 > 25;
     const nm = d => d.n || NAME[d.k]?.(d, this);
-    for (const id in this.items) { const i = this.items[id]; if (!i.mesh.visible || far(i.pos.x, i.pos.z) || this.ride && !L.inTrain(i.pos.x, 1, i.pos.z)) continue; const full = i.d.k === 'med' && inv.med >= this.medMax(); out.push({ pos: i.pos, label: nm(i.d), act: () => this.take(id), off: full, thin: !!c.run }); }
+    for (const id in this.items) { const i = this.items[id]; if (!i.mesh.visible || far(i.pos.x, i.pos.z) || this.ride && !L.inTrain(i.pos.x, 1, i.pos.z)) continue; const no = this.bag.no(i.d); out.push({ pos: i.pos, label: no ? i.d.k === 'med' ? 'Аптечки: ' + no : `${nm(i.d)}: ${no}` : nm(i.d), act: () => this.take(id), off: !!no, thin: !!c.run }); }
+    out.push(...this.bag.uses(far));
     const add = (x, y, z, label, act, o = {}) => far(x, z) || out.push({ pos: new V3(x, y, z), label, act, ...o }); this.net?.use?.(add);
     for (const n of this.npcs) if (n.seated) add(n.x, 1.25, n.z, c.npcLabel ? c.npcLabel(this, n) : c.talk?.[n.id] || nextTalk(n.id, S.ch, S.G) ? `Поговорить: ${NAMES[n.id]}` : `${NAMES[n.id]}: перекинуться словом`, () => this.talk(n.id), { r: 1.7 });
     if (c.n > 1 && !c.noTrain) { add(-14.6, 1, 10.95, `Мастерская: деталей ${S.G.parts}`, () => { this.reading = true; this.input.reset(); this.ui.workshop(this, () => { this.reading = false; this.input.reset(); this.setView(); this.ui.inv(this); }); }); if (!f.slept && this.player.hp < 100) add(-24.7, .7, 10.6, c.run ? 'Отдохнуть на койке (+45)' : 'Отдохнуть на койке', () => { f.slept = 1; this.player.hp = c.run ? Math.min(100, this.player.hp + 45) : 100; this.sound.play('heal'); this.ui.inv(this); this.ui.toast(this.player.hp > 99 ? 'Здоровье восстановлено' : 'Стало легче. Полностью вылечит медпункт или аптечка'); }, { hold: 1.6 }); }
@@ -252,8 +254,9 @@ export class Game {
   magOf(k) { return Math.round(WPN[k].mag * (this.S.G.up.mag ? 1.5 : 1)); } maxOf(k) { return Math.round(WPN[k].max * (this.S.G.up.store ? 1.5 : 1) * (this.S.run?.wag.includes('store') ? 1.5 : 1)); } medMax() { return this.S.run?.wag.includes('store') ? 6 : 4; }
   take(id) {
     const S = this.S, inv = S.inv, i = this.items[id], d = i.d; if (S.got.includes(id)) return; if (d.k === 'note') { S.st.notes++; S.got.push(id); this.openNote(id); i.mesh.visible = false; this.refreshGlint(); this.ch.onTake?.(this, id, d); return; }
+    const u = this.bag.unit(d.k), want = u === 'flares' ? d.q || 2 : u === 'med' ? 1 : d.q, fits = u ? this.bag.fit(u, want) : 0; if (u && !fits) { this.ui.toast('Не помещается: ' + this.bag.no(d)); return; } if (u && fits < want) this.bag.put(d.k, want - fits, null, [d.p[0], d.p[2]]); // остаток лежит на полу
     S.got.push(id); i.mesh.visible = false; this.sound.play('pick'); this.refreshGlint(); const am = AMMO[d.k];
-    if (am) { inv.res[am[0]] = Math.min(this.maxOf(am[0]), inv.res[am[0]] + d.q); this.ui.toast(`+${d.q} · ${am[1]}`); } if (d.k === 'med') { inv.med++; this.ui.toast('Аптечка'); } if (d.k === 'part' && d.q !== 0) { S.G.parts += d.q || 1; this.ui.toast(`Детали +${d.q || 1}`); } if (d.k === 'rare') { S.run.rare += d.q || 1; this.ui.toast(`Редкая деталь +${d.q || 1}`); } if (d.k === 'flares') { inv.flares += d.q || 2; this.ui.toast('Сигнальные патроны'); if (!S.G.h.fl) { S.G.h.fl = 1; this.ui.hint(this.input.touch ? 'Сигнальный патрон светит и отвлекает врагов. Кнопка с искрой.' : 'Сигнальный патрон светит и отвлекает врагов. Клавиша T.'); } }
+    if (am) { inv.res[am[0]] += fits; this.ui.toast(`+${fits} · ${am[1]}${fits < want ? '. Остальное не поместилось' : ''}`); } if (d.k === 'med') { inv.med++; this.ui.toast('Аптечка'); } if (d.k === 'part' && d.q !== 0) { S.G.parts += d.q || 1; this.ui.toast(`Детали +${d.q || 1}`); } if (d.k === 'rare') { S.run.rare += d.q || 1; this.ui.toast(`Редкая деталь +${d.q || 1}`); } if (d.k === 'flares') { inv.flares += fits; this.ui.toast('Сигнальные патроны'); if (!S.G.h.fl) { S.G.h.fl = 1; this.ui.hint(this.input.touch ? 'Сигнальный патрон светит и отвлекает врагов. Кнопка с искрой.' : 'Сигнальный патрон светит и отвлекает врагов. Клавиша T.'); } }
     if (d.k === 'bolts') { inv.bolts = 1; this.ui.hint(this.input.touch ? 'Болты: бросайте, чтобы отвлечь врага звуком. Кнопка с дугой.' : 'Болты: бросайте, чтобы отвлечь врага звуком. Клавиша G.'); } if (WPN[d.k]) this.give(d.k); if (d.k === 'can') { inv.cans++; this.ui.toast(this.ch.run ? `Канистра: с собой ${inv.cans}, в баке ${S.f.fuel}` : `Канистра ${S.f.fuel + inv.cans}/${this.ch.need}`); this.atmo.onCan(); this.checkpoint(); }
     this.ch.onTake?.(this, id, d); this.ui.inv(this); this.updateObjectives();
   }
@@ -262,7 +265,7 @@ export class Game {
   ask(title, text, opts) { if (this.net && (this.reading || this.net.mine && this.held)) return this.later(.4, () => this.ask(title, text, opts)); /* мир общий: вопрос подождёт, пока закроют другую панель */ this.reading = true; this.input.reset(); this.ui.choice(title, text, opts.map(o => ({ t: o[0], d: o[2], fn: () => { this.reading = false; this.input.reset(); o[1](); this.updateObjectives(); } }))); }
   evFuel() { const S = this.S, q = S.run ? Math.min(S.inv.cans, tankCap(S.run) - S.f.fuel) : S.inv.cans; S.f.fuel += q; S.inv.cans -= q; this.sound.play('pour', { x: -8, z: 8.4 }); this.ui.toast(`Бак: ${S.f.fuel}/${S.run ? tankCap(S.run) : this.ch.need}`); if (S.f.fuel >= this.ch.need && this.once('fuelok')) this.say('Вы', 'До следующей станции хватит.', 2.4); this.checkpoint(); this.ui.inv(this); this.updateObjectives(); }
   // В рейсе ящик полон один раз за остановку, дальше в нём остаётся только пистолетная обойма: без патронов не останешься
-  evBox() { const inv = this.S.inv, f = this.S.f, last = this.S.run && f.box, k = this.S.G.up.store ? 1.5 : 1; let got = false; for (const [w, n] of last ? [['pistol', 16]] : [['pistol', 32], ['shotgun', 8], ['smg', 60], ['rifle', 6]]) { const q = Math.round(n * k); if (inv[w] && inv.slots.includes(w) && inv.res[w] < q) { inv.res[w] = q; got = true; } } if (got) { if (this.S.run) f.box = 1; this.boxCd = 45; this.sound.play('pick'); this.ui.toast('Запас пополнен'); } else this.ui.toast('Патронов пока хватает'); this.ui.inv(this); }
+  evBox() { const inv = this.S.inv, f = this.S.f, last = this.S.run && f.box, k = this.S.G.up.store ? 1.5 : 1; let got = false; for (const [w, n] of last ? [['pistol', 16]] : [['pistol', 32], ['shotgun', 8], ['smg', 60], ['rifle', 6]]) { const q = Math.round(n * k); const add = inv[w] && inv.slots.includes(w) ? Math.min(q - inv.res[w], w === 'pistol' ? 999 : this.bag.fit(w)) : 0; if (add > 0) { inv.res[w] += add; got = true; } } if (got) { if (this.S.run) f.box = 1; this.boxCd = 45; this.sound.play('pick'); this.ui.toast('Запас пополнен'); } else this.ui.toast('Патронов пока хватает'); this.ui.inv(this); }
   // Список с ценами и кнопками, который остаётся открытым: карта путей, торговец, верстак
   panel(title, text, rows, main, o) { this.reading = true; this.input.reset(); this.ui.list(title, text, rows, main || 'Готово', () => { this.reading = false; this.input.reset(); this.setView(); this.ui.inv(this); this.updateObjectives(); }, o); }
   evStart() { const c = this.ch.def = this.ch.defNow ? this.ch.defNow(this) : this.ch.def || {}; this.checkpoint(); this.def = { p: 0, stall: false, stalled: !c.stall, wave: 0, pend: [], t: 0, dur: c.dur || 88, W: c.waves || [] }; this.engine = .35; this.rpm = .1; this.sound.play('crank', { x: -8, z: 10 }); this.shake = .3; this.rumble = 1; this.vib(120); this.flicker(1.4); this.noise(-8, 8, c.quiet ? 14 : 60); if (c.text) this.say('Вы', c.text); if (c.hint) this.ui.hint(c.hint); this.ch.onStart?.(this); this.updateObjectives(); }
@@ -331,9 +334,9 @@ export class Game {
   clock(dt) { const I = this.input, P = this.player, k = this.idleK ||= [0, 0, 0, 0, 0], r = this.reading ? 1 : 0; if (Math.abs(P.x - k[0]) + Math.abs(P.z - k[1]) > .08 || Math.abs(P.yaw - k[2]) + Math.abs(P.pitch - k[3]) > .008 || r !== k[4] || I.fire || I.useHeld || I.keys.size) { k[0] = P.x; k[1] = P.z; k[2] = P.yaw; k[3] = P.pitch; k[4] = r; this.idle = 0; } else this.idle += dt; if (this.idle > 60) return; const c = this.S.st.ct ||= {}, n = this.S.ch; c[n] = (c[n] || 0) + dt; }
   // Долгий кадр проживается несколькими шагами не длиннее STEP: скорость, урон и таймеры не зависят от FPS, никто не проскакивает сквозь стены
   update(dt, real = dt) {
-    this.clock(real); if (this.reading && !this.net) { this.time += dt; G.uTime.value = this.time; return; }
+    if (this.net?.frozen) { this.time += dt; G.uTime.value = this.time; return; } this.clock(real); if (this.reading && !this.net) { this.time += dt; G.uTime.value = this.time; return; }
     const n = Math.max(1, Math.ceil(dt / STEP - 1e-6)), h = dt / n; for (let i = 0; i < n; i++) { this.step(h); if (this.mode !== 'play') return; if (this.reading && !this.net) break; }
-    this.updateWorld(dt); this.updateCam(dt); this.net?.frame(dt);
+    this.updateWorld(dt); this.updateCam(dt); if (this.net) { this.net.frame(dt); this.bag.tick(); }
   }
   step(dt) {
     this.time += dt; G.uTime.value = this.time; const S = this.S, P = this.player, I = this.input, w = this.w, L = this.level; S.st.time += dt;

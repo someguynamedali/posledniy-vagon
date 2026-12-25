@@ -20,7 +20,7 @@ export class Party {
   constructor(app) { this.app = app; this.game = app.game; this.ui = app.ui; this.mates = new Map(); this.tags = $('#tags'); this.list = $('#mates'); this.avatars = []; this.lk = ''; this.msgK = ''; }
   // Фигуры товарищей не выгружаются из видеопамяти при смене станции
   types() { return [...this.mates.values()].map(m => 'pl:' + m.look); }
-  mate(id) { let m = this.mates.get(id); if (!m) { const e = document.createElement('div'), b = document.createElement('b'), i = document.createElement('i'); i.append(document.createElement('u')); e.append(b, i); this.tags.append(e); this.mates.set(id, m = { id, name: '', look: '', hp: 100, left: 0, on: true, tr: new Track([2, 3]), tag: e, st: { x: 0, z: 0, yaw: 0, pitch: 0, gun: '', aim: 0, down: 0 }, foot: 0 }); } return m; }
+  mate(id) { let m = this.mates.get(id); if (!m) { const e = document.createElement('div'), b = document.createElement('b'), i = document.createElement('i'); i.append(document.createElement('u')); e.append(b, i); e.dataset.who = id; this.tags.append(e); this.mates.set(id, m = { id, name: '', look: '', hp: 100, left: 0, on: true, tr: new Track([2, 3]), tag: e, st: { x: 0, z: 0, yaw: 0, pitch: 0, gun: '', aim: 0, down: 0 }, foot: 0 }); } return m; }
   drop(id) { const m = this.mates.get(id); if (!m) return; m.av?.dispose(); m.av = null; m.tag.remove(); this.mates.delete(id); this.lk = ''; }
   // Каждый кадр: s — [x, z, yaw, pitch, оружие, прицел] в метрах
   pose(m, s, dt) {
@@ -42,9 +42,9 @@ export class Party {
     for (const m of this.mates.values()) {
       const e = m.tag; let on = false; if (m.av) { this.avatars.push(m.av); const y = m.hp > 0 ? 2.02 : .75; _v.set(m.st.x, y, m.st.z); const d = _v.distanceTo(c.position); _v.project(c); on = _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && g.mode === 'play'; if (on) { e.style.transform = `translate(${Math.round((_v.x + 1) * W / 2)}px,${Math.round((1 - _v.y) * H / 2)}px) translate(-50%,-100%)`; const o = d > 30 ? .55 : 1; if (m.o !== o) { m.o = o; e.style.opacity = o; } } }
       if (m.shown !== on) { m.shown = on; e.classList.toggle('on', on); } const k = Math.ceil(m.hp) + m.name + m.left; if (m.hk !== k) { m.hk = k; e.firstChild.textContent = m.hp > 0 ? m.name : `${m.name}: нужна помощь`; e.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, m.hp) / 100})`; e.classList.toggle('low', m.hp <= 35); }
-      key.push([m.name, !m.on ? 'нет связи' : m.busy ? 'загрузка' : m.away ? 'игра свёрнута' : m.hp <= 0 ? `лежит, ${Math.ceil(m.left)} с` : Math.ceil(m.hp), m.on && m.hp > 35 && !m.away ? '' : 'low']);
+      key.push([m.name, !m.on ? 'нет связи' : m.busy ? 'загрузка' : m.away ? 'игра свёрнута' : m.hp <= 0 ? `лежит, ${Math.ceil(m.left)} с` : Math.ceil(m.hp), m.on && m.hp > 35 && !m.away ? '' : 'low', m.id]);
     }
-    const k = key.join('|'); if (k !== this.lk) { this.lk = k; this.list.textContent = ''; for (const [a, b, q] of key) { const li = document.createElement('li'), n = document.createElement('b'); n.textContent = a; li.className = q; li.append(n, document.createTextNode(' ' + b)); this.list.append(li); } }
+    const k = key.join('|'); if (k !== this.lk) { this.lk = k; this.list.textContent = ''; for (const [a, b, q, id] of key) { const li = document.createElement('li'), n = document.createElement('b'); n.textContent = a; li.className = q; li.dataset.who = id; li.append(n, document.createTextNode(' ' + b)); this.list.append(li); } }
   }
   // Крупная подпись по центру: вы упали, поезд ждёт
   big(t) { t ||= ''; if (t !== this.msgK) { this.msgK = t; const e = $('#coMsg'); e.textContent = t; e.classList.toggle('on', !!t); } }

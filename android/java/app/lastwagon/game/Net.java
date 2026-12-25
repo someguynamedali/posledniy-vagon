@@ -13,7 +13,6 @@ import android.webkit.WebView;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -74,6 +73,25 @@ public class Net {
 
     @JavascriptInterface public synchronized String info() { return state(); }
 
+    /**
+     * Адреса в локальной сети и признак valid: Android сам проверил, что через одну из сетей доступен интернет.
+     * Мобильный интернет локальной сетью не считается, его адресов в списке нет.
+     */
+    @JavascriptInterface public String net() {
+        boolean valid = false;
+        try {
+            ConnectivityManager c = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (Network n : c.getAllNetworks()) {
+                NetworkCapabilities q = c.getNetworkCapabilities(n);
+                if (q != null && q.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && q.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) valid = true;
+            }
+        } catch (Exception ignored) { }
+        StringBuilder b = new StringBuilder("{\"valid\":").append(valid).append(",\"addrs\":[");
+        List<String> a = Room.addresses();
+        for (int i = 0; i < a.size(); i++) b.append(i > 0 ? "," : "").append(quote(a.get(i)));
+        return b.append("]}").toString();
+    }
+
     @JavascriptInterface public synchronized void stop() { if (room != null) room.stop(); room = null; }
 
     /** Поиск комнат в своей сети. Ответ: __room('found', [{at, room}]) */
@@ -82,7 +100,7 @@ public class Net {
         finding = true;
         Thread t = new Thread("room-search") { @Override public void run() {
             String r = "[]";
-            try { r = Room.find(new ArrayList<String>()); } catch (Exception ignored) { } finally { finding = false; }
+            try { r = Room.find(Room.addresses()); } catch (Exception ignored) { } finally { finding = false; }
             tell("found", r);
         } };
         t.setDaemon(true);
