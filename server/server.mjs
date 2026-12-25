@@ -53,7 +53,9 @@ const past = new Map(), PAST = 6 * 3600e3;
 const each = (R, f) => { for (let i = 1; i <= R.max; i++) if (R.g[i]) f(R.g[i], i); };
 const make = (code, key, max) => { past.delete(code); const R = { code, key, tag: tagOf(key), max, host: null, g: [], locked: false, t: null }; rooms.set(code, R); return R; };
 // why: lost — хозяин отключился и не вернулся
-const shut = (R, why = '') => { clearTimeout(R.t); if (rooms.get(R.code) === R) { rooms.delete(R.code); past.set(R.code, { tag: R.tag, t: Date.now() }); if (past.size > 3000) past.delete(past.keys().next().value); } each(R, w => w.close(4001, why)); R.host?.close(4001); R.host = null; };
+// Причина уходит и обычным сообщением: по пути к игроку встречаются прокси, которые код закрытия не передают
+const bye = (w, c, why = '') => { if (!w) return; put(w, '!c' + c + why); w.close(c, why); };
+const shut = (R, why = '') => { clearTimeout(R.t); if (rooms.get(R.code) === R) { rooms.delete(R.code); past.set(R.code, { tag: R.tag, t: Date.now() }); if (past.size > 3000) past.delete(past.keys().next().value); } each(R, w => bye(w, 4001, why)); bye(R.host, 4001); R.host = null; };
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 // Подбор чужого кода: после двадцати промахов за минуту адрес ждёт
 const miss = ip => { const b = bad.get(ip) || { n: 0, t: Date.now() }; b.n++; bad.set(ip, b); }, blocked = ip => { const b = bad.get(ip); if (b && Date.now() - b.t > 60000) { bad.delete(ip); return false; } return !!b && b.n >= 20; };
@@ -66,12 +68,12 @@ server.on('upgrade', (q, s, head) => {
 
 function host(w, P, ip) {
   const code = P.get('room') || '', key = P.get('key') || '', max = Math.max(1, Math.min(8, P.get('make') | 0 || 2)); let R = null;
-  if (code) { if (!CODE.test(code) || !KEY.test(key) || blocked(ip)) return w.close(4008); R = rooms.get(code); if (R && !same(R.key, key)) { miss(ip); return w.close(4008); } }
-  let anew = 0; if (!R) { anew = 1; if (rooms.size >= ROOMS) return w.close(4009); let c = code; while (!c || !code && rooms.has(c)) c = String(randomInt(0, 1e6)).padStart(6, '0'); R = make(c, key || randomBytes(16).toString('hex'), max); }
-  const old = R.host; R.host = w; clearTimeout(R.t); old?.close(4002); put(w, `!room ${R.code} ${R.key} ${R.tag} ${anew}`); put(w, '!you 0'); each(R, (g, i) => { put(w, '!+' + i); put(g, '!h+'); });
+  if (code) { if (!CODE.test(code) || !KEY.test(key) || blocked(ip)) return bye(w, 4008); R = rooms.get(code); if (R && !same(R.key, key)) { miss(ip); return bye(w, 4008); } }
+  let anew = 0; if (!R) { anew = 1; if (rooms.size >= ROOMS) return bye(w, 4009); let c = code; while (!c || !code && rooms.has(c)) c = String(randomInt(0, 1e6)).padStart(6, '0'); R = make(c, key || randomBytes(16).toString('hex'), max); }
+  const old = R.host; R.host = w; clearTimeout(R.t); bye(old, 4002); put(w, `!room ${R.code} ${R.key} ${R.tag} ${anew}`); put(w, '!you 0'); each(R, (g, i) => { put(w, '!+' + i); put(g, '!h+'); });
   w.on('message', (d, bin) => {
     w.heard = Date.now(); if (!rate(w, d.length, 260, 400 << 10) || R.host !== w) return; if (bin) return talk(R, w, 0, d); const m = d.toString(); if (m.length < 2) return;
-    if (m[0] === '!') { if (m === '!p') put(w, '!p'); else if (m[1] === 'x') R.g[+m[2]]?.close(4006); else if (m === '!l1') R.locked = true; else if (m === '!l0') R.locked = false; else if (m === '!q') shut(R); else if (m[1] === 'k') { const g = R.g[+m[2]]; if (g) g.k = +m[3]; } return; }
+    if (m[0] === '!') { if (m === '!p') put(w, '!p'); else if (m[1] === 'x') bye(R.g[+m[2]], 4006); else if (m === '!l1') R.locked = true; else if (m === '!l0') R.locked = false; else if (m === '!q') shut(R); else if (m[1] === 'k') { const g = R.g[+m[2]]; if (g) g.k = +m[3]; } return; }
     const to = m.charCodeAt(0) - 48, body = m.slice(1), vol = body[0] === '~' || body[0] === '^', one = g => { if (g && !(vol && g.bufferedAmount > STALE)) put(g, body); }; // отставшему гостю старые снимки мира не копятся
     if (to === 0) each(R, one); else if (to > 0 && to <= R.max) one(R.g[to]);
   });
@@ -79,8 +81,8 @@ function host(w, P, ip) {
 }
 
 function guest(w, code, tag, ip) {
-  if (blocked(ip)) return w.close(4010); let R = CODE.test(code) ? rooms.get(code) : null; if (R && tag && tag !== R.tag) R = null; if (!R) { const o = past.get(code), was = o && Date.now() - o.t < PAST && (!tag || tag === o.tag); if (!was && !tag) miss(ip); /* с меткой приглашения это не подбор кода, а возвращение по известной ссылке */ return w.close(was ? 4012 : 4007); } if (!R.host) return w.close(4003); if (R.locked) return w.close(4004);
-  let i = 1; while (i <= R.max && R.g[i]) i++; if (i > R.max) return w.close(4005); R.g[i] = w; put(w, '!you ' + i); put(R.host, '!+' + i);
+  if (blocked(ip)) return bye(w, 4010); let R = CODE.test(code) ? rooms.get(code) : null; if (R && tag && tag !== R.tag) R = null; if (!R) { const o = past.get(code), was = o && Date.now() - o.t < PAST && (!tag || tag === o.tag); if (!was && !tag) miss(ip); /* с меткой приглашения это не подбор кода, а возвращение по известной ссылке */ return bye(w, was ? 4012 : 4007); } if (!R.host) return bye(w, 4003); if (R.locked) return bye(w, 4004);
+  let i = 1; while (i <= R.max && R.g[i]) i++; if (i > R.max) return bye(w, 4005); R.g[i] = w; put(w, '!you ' + i); put(R.host, '!+' + i);
   w.on('message', (d, bin) => { w.heard = Date.now(); if (d.length > GUEST_MAX || !rate(w, d.length, 120, 60 << 10)) return; if (R.g[i] !== w) return; if (bin) return talk(R, w, w.k, d); const m = d.toString(); if (m === '!p') return put(w, '!p'); if (m[0] === '^' && R.host?.bufferedAmount > STALE) return; put(R.host, i + m); });
   w.on('close', () => { if (R.g[i] !== w) return; R.g[i] = null; put(R.host, '!-' + i); });
 }
@@ -88,7 +90,7 @@ function guest(w, code, tag, ip) {
 // Отставшему соединению голос не копится
 function talk(R, w, k, d) { if (k === undefined || d.length < 8 || d.length > 1200) return; const m = Buffer.allocUnsafe(d.length + 1); m[0] = k; d.copy(m, 1); const to = g => { if (g && g !== w && g.readyState === 1 && g.bufferedAmount <= STALE) g.send(m, { binary: true }); }; to(R.host); each(R, g => { if (g.k !== undefined) to(g); }); }
 // Средний поток за пять секунд; кратковременный всплеск после обрыва допустим
-function rate(w, bytes, perSec, bytesPerSec) { w.n++; w.b += bytes; if (w.n < perSec * 5 && w.b < bytesPerSec * 5 + HOST_MAX) return true; w.close(4011); return false; }
+function rate(w, bytes, perSec, bytesPerSec) { w.n++; w.b += bytes; if (w.n < perSec * 5 && w.b < bytesPerSec * 5 + HOST_MAX) return true; bye(w, 4011); return false; }
 
 let k = 0; setInterval(() => { const t = Date.now(); k++; for (const w of wss.clients) { if (t - w.heard > QUIET) w.terminate(); else if (w.readyState === 1) w.ping(); if (k % Math.max(1, Math.round(5000 / PING)) === 0) w.n = w.b = 0; } for (const [i, b] of bad) if (t - b.t > 60000) bad.delete(i); for (const [c, o] of past) if (t - o.t > PAST) past.delete(c); else break; }, PING);
 server.headersTimeout = 10000; server.requestTimeout = 20000; server.listen(PORT, E.HOST || '0.0.0.0', () => console.log('Сервер комнат: порт', server.address().port, 'страница', (html.length / 1024 | 0) + ' КБ, сжатая', (page.br.length / 1024 | 0) + ' КБ'));
