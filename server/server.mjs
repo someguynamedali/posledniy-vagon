@@ -17,11 +17,17 @@ const GUEST_MAX = 64 << 10, HOST_MAX = 2 << 20, QUEUE = 4 << 20, STALE = 24 << 1
 
 // ---------- Страница ----------
 // Метка говорит игре, что она открыта с сервера комнат и адрес сервера — это адрес самой страницы
-const html = Buffer.from(readFileSync(E.PAGE || fileURLToPath(new URL('../dist/index.html', import.meta.url)), 'utf8').replace('<script>', '<script>window.LastWagonCloud=1;'));
+const html = Buffer.from(readFileSync(E.PAGE || fileURLToPath(new URL('../dist/index.html', import.meta.url)), 'utf8').replace('</title>', '</title><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" href="/icon-180.png">').replace('<script>', "<script>window.LastWagonCloud=1;try{navigator.serviceWorker&&navigator.serviceWorker.register('/sw.js').catch(function(){})}catch(e){}"));
+// Чтобы игру можно было поставить на экран «Домой» на iPhone и из браузера Android
+const here = f => readFileSync(new URL(f, import.meta.url)), FILES = {
+  '/sw.js': ['text/javascript; charset=utf-8', here('sw.js')], '/icon-180.png': ['image/png', here('icon-180.png')], '/icon-512.png': ['image/png', here('icon-512.png')],
+  '/manifest.webmanifest': ['application/manifest+json; charset=utf-8', Buffer.from(JSON.stringify({ name: 'Последний вагон', short_name: 'Последний вагон', lang: 'ru', start_url: '/', scope: '/', display: 'fullscreen', orientation: 'landscape', background_color: '#0a1013', theme_color: '#0a1013', icons: [180, 512].map(s => ({ src: `/icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png' })) }))],
+};
 const page = { '': html, gzip: gzipSync(html, { level: 9 }), br: brotliCompressSync(html, { params: { [Z.BROTLI_PARAM_QUALITY]: 9 } }) }, tag = createHash('sha256').update(html).digest('hex').slice(0, 16);
 const server = http.createServer((q, r) => {
   const path = (q.url || '/').split('?')[0], end = (s, h, b) => { r.writeHead(s, { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', ...h }); r.end(q.method === 'HEAD' ? undefined : b); };
   if (q.method !== 'GET' && q.method !== 'HEAD') return end(405, {}, ''); if (path === '/health') return end(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }, 'ok');
+  if (Object.hasOwn(FILES, path)) return end(200, { 'Content-Type': FILES[path][0], 'Cache-Control': 'no-cache', 'Content-Length': FILES[path][1].length }, FILES[path][1]);
   if (path !== '/' && path !== '/index.html') return end(404, { 'Content-Type': 'text/plain' }, '');
   const a = String(q.headers['accept-encoding'] || ''), c = /\bbr\b/.test(a) ? 'br' : /\bgzip\b/.test(a) ? 'gzip' : '', et = `"${tag}${c}"`, h = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ETag: et, Vary: 'Accept-Encoding' };
   if (q.headers['if-none-match'] === et) return end(304, h, ''); end(200, { ...h, ...(c && { 'Content-Encoding': c }), 'Content-Length': page[c].length }, page[c]);

@@ -4,17 +4,19 @@
 export class Sound {
   constructor() { this.ctx = null; this.vol = .8; this.on = false; this.lx = 0; this.lz = 0; this.yaw = 0; this.voiceEnd = 0; this.max = 22; this.live = []; this.tracks = [[], []]; this.units = [[], []]; this.mus = null; this.swept = 0; this.made = 0; }
   start() { // вызывать из обработчика нажатия
-    if (this.ctx) { this.ctx.resume?.(); return; }
+    this.want = true; if (this.ctx) { this.wakeUp(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     try {
       const c = this.ctx = new AC({ latencyHint: 'interactive' }); this.master = c.createGain(); this.master.gain.value = this.vol;
       const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 5; this.master.connect(comp); comp.connect(c.destination);
       const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.noise = n;
-      this.amb = c.createGain(); this.amb.connect(this.master); this.ambient(); this.on = true; c.resume?.();
+      this.amb = c.createGain(); this.amb.connect(this.master); this.ambient(); this.on = true; this.wakeUp();
+      // iPhone после звонка или сворачивания разрешает звук только по касанию: пробуем снова при каждом, пока не зазвучит
+      for (const t of ['touchend', 'click', 'keydown']) addEventListener(t, () => { if (this.want && c.state !== 'running') this.wakeUp(); }, { capture: true, passive: true });
     } catch (e) { this.ctx = null; }
   }
   setVol(v) { this.vol = v; if (this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, .05); }
-  suspend() { this.ctx?.suspend?.(); } resume() { this.ctx?.resume?.(); }
+  wakeUp() { try { this.ctx?.resume?.()?.catch?.(() => { }); } catch { } } suspend() { this.want = false; try { this.ctx?.suspend?.()?.catch?.(() => { }); } catch { } } resume() { this.want = true; this.wakeUp(); }
   listener(x, z, yaw) { this.lx = x; this.lz = z; this.yaw = yaw; }
   // Дорожка вывода с панорамой и затуханием по расстоянию. null — звука не будет: его не слышно или всё занято более громкими.
   // Собственные звуки игрока (без места) звучат всегда, уступает самый тихий из дальних

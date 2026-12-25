@@ -17,3 +17,6 @@ fg = art(.60); full = Image.new('RGBA', (N, N)); ImageDraw.Draw(full).rounded_re
 for name, s in (('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)):
     os.makedirs(f'{R}/mipmap-{name}', exist_ok=True); full.resize((s, s), Image.LANCZOS).save(f'{R}/mipmap-{name}/icon.png'); f = s * 108 // 48; fg.resize((f, f), Image.LANCZOS).save(f'{R}/mipmap-{name}/icon_fg.png')
 full.save(os.environ.get('PREVIEW', '/dev/null'), 'PNG')
+# Значки для экрана «Домой» на iPhone и для установки из браузера: без прозрачности, углы скругляет сама система
+web = Image.new('RGBA', (N, N), '#0f1a1e'); web.alpha_composite(art(.8)); web = web.convert('RGB')
+for s in (180, 512): web.resize((s, s), Image.LANCZOS).save(os.path.join(R, '..', '..', 'server', f'icon-{s}.png'), optimize=True)
