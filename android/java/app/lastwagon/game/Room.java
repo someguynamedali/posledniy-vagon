@@ -27,7 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * Сообщения хозяина начинаются с адресата: «0» — всем, «1»…«9» — одному гостю, «!» — команда серверу.
  * «~» после адресата помечает снимок мира: если прежний снимок ещё не ушёл, он заменяется новым.
- * «^» помечает кусочек голоса: если у получателя уже очередь, кусочек выбрасывается. «!p» — проверка связи, сервер отвечает тем же.
+ * «!p» — проверка связи, сервер отвечает тем же.
+ * Голос — двоичные сообщения: говорящий шлёт кусочек один раз, сервер приписывает номер игрока и раздаёт остальным.
+ * Номер назначает хозяин («!kМЕСТОНОМЕР»). Если у получателя уже очередь, кусочек выбрасывается.
  * К сообщению гостя сервер добавляет спереди его номер. Свои сообщения сервер начинает с «!».
  */
 public class Room {
@@ -197,18 +199,29 @@ public class Room {
     private void fromHost(byte[] m) throws IOException {
         if (m.length < 2) return;
         if (m[0] == '!') { command(new String(m, 1, m.length - 1, "UTF-8")); return; }
-        boolean vol = m[1] == '~', voice = m[1] == '^';
+        boolean vol = m[1] == '~';
         byte[] body = new byte[m.length - 1];
         System.arraycopy(m, 1, body, 0, body.length);
         int to = m[0] - '0';
-        if (to == 0) { for (Peer g : peers()) if (!voice || !g.late()) g.send(1, body, vol); return; }
+        if (to == 0) { for (Peer g : peers()) g.send(1, body, vol); return; }
         Peer g = null;
         synchronized (guests) { if (to > 0 && to <= max) g = guests[to]; }
-        if (g != null && !(voice && g.late())) g.send(1, body, vol);
+        if (g != null) g.send(1, body, vol);
+    }
+
+    private void talk(Peer from, int k, byte[] d) {
+        if (k < 0 || d.length < 8 || d.length > 1200) return;
+        byte[] m = new byte[d.length + 1];
+        m[0] = (byte) k;
+        System.arraycopy(d, 0, m, 1, d.length);
+        Peer h = host;
+        if (h != null && h != from && !h.late()) h.send(2, m, false);
+        for (Peer g : peers()) if (g != from && g.k >= 0 && !g.late()) g.send(2, m, false);
     }
 
     private void command(String c) {
         if (c.startsWith("x") && c.length() == 2) { int i = c.charAt(1) - '0'; Peer g = null; synchronized (guests) { if (i > 0 && i <= max) g = guests[i]; } if (g != null) g.bye(4006); }
+        else if (c.startsWith("k") && c.length() == 3) { int i = c.charAt(1) - '0'; synchronized (guests) { if (i > 0 && i <= max && guests[i] != null) guests[i].k = c.charAt(2) - '0'; } }
         else if (c.startsWith("i")) info = c.substring(1); // что показать тем, кто ищет комнату
         else if (c.equals("l1")) locked = true;
         else if (c.equals("l0")) locked = false;
@@ -220,6 +233,7 @@ public class Room {
         final Socket s; final InputStream in; final OutputStream out;
         final ArrayDeque<Frame> q = new ArrayDeque<Frame>();
         int id, no, size;
+        volatile int k = -1; // номер игрока: назначает хозяин
         boolean closing;
         volatile long heard = System.nanoTime() / 1000000;
         Peer(Socket s, InputStream in, OutputStream out) { this.s = s; this.in = in; this.out = out; }
@@ -264,7 +278,7 @@ public class Room {
 
         void read(boolean asHost) throws IOException {
             ByteArrayOutputStream part = null;
-            int limit = asHost ? HOST_MAX : GUEST_MAX;
+            int kind = 1, limit = asHost ? HOST_MAX : GUEST_MAX;
             while (true) {
                 int a = u8(), b = u8(), op = a & 15;
                 long n = b & 127;
@@ -279,10 +293,12 @@ public class Room {
                 if (op == 10) continue;
                 if (op == 0 && part == null || op > 2) return;
                 boolean fin = (a & 128) != 0;
+                if (op != 0) kind = op;
                 if (!fin || part != null) { if (part == null) part = new ByteArrayOutputStream(); part.write(d); if (part.size() > limit) return; if (!fin) continue; d = part.toByteArray(); part = null; }
-                if (asHost) fromHost(d);
+                if (kind == 2) { if (asHost ? host == this : guests[id] == this) talk(this, asHost ? 0 : this.k, d); }
+                else if (asHost) fromHost(d);
                 else if (d.length == 2 && d[0] == '!' && d[1] == 'p') text("!p");
-                else { Peer h = host; if (h != null && !(d.length > 0 && d[0] == '^' && h.late())) { byte[] m = new byte[d.length + 1]; m[0] = (byte) ('0' + id); System.arraycopy(d, 0, m, 1, d.length); h.send(1, m, false); } }
+                else { Peer h = host; if (h != null) { byte[] m = new byte[d.length + 1]; m[0] = (byte) ('0' + id); System.arraycopy(d, 0, m, 1, d.length); h.send(1, m, false); } }
             }
         }
     }

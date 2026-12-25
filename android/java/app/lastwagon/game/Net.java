@@ -1,7 +1,10 @@
 package app.lastwagon.game;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -57,11 +60,27 @@ public class Net {
         return b.append("]}").toString();
     }
 
+    /** Окно Android «Поделиться»: игрок сам выбирает, кому и через что отправить приглашение. */
+    @JavascriptInterface public void share(final String text) {
+        main.post(new Runnable() { @Override public void run() {
+            try { app.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Пригласить в игру")); } catch (Exception ignored) { }
+        } });
+    }
+
+    @JavascriptInterface public boolean copy(String text) {
+        try { ((ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Последний вагон", text)); return true; } catch (Exception e) { return false; }
+    }
+
+    // Приглашение, по которому открыли приложение. Страница забирает его, когда загрузится; если уже загружена — узнаёт сразу
+    private String invite = "";
+    synchronized void invited(String code) { invite = code; tell("invite", quote(code)); }
+    @JavascriptInterface public synchronized String invite() { String c = invite; invite = ""; return c; }
+
     /** Открыть комнату на max гостей. Возвращает состояние или {"error":"…"}. */
     @JavascriptInterface public synchronized String start(int max) {
         try {
             if (room == null || !room.isOpen()) {
-                room = new Room(new Room.Page() { @Override public InputStream open() throws IOException { return app.getAssets().open("index.html"); } }, Math.max(1, Math.min(3, max)));
+                room = new Room(new Room.Page() { @Override public InputStream open() throws IOException { return app.getAssets().open("index.html"); } }, Math.max(1, Math.min(8, max)));
                 room.start();
             }
             return state();

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.lastwagon.game",
+      "sha256_cert_fingerprints": [
+        "D6:63:49:FB:BE:E0:81:C8:21:0A:9E:92:CD:04:C7:24:1D:55:E3:3E:FA:32:AA:7E:89:EA:13:95:76:1A:2D:68"
+      ]
+    }
+  }
+]

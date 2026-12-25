@@ -125,6 +125,10 @@ const BUILD = {
 };
 
 const AWAY = [-.16, -.42, .2], set = (m, p) => m.position.set(p[0], p[1], p[2]);
+const rough = (g, s) => {
+  const o = g.clone(), p = o.attributes.position, L = [], q = i => p.getX(i) + ',' + p.getY(i) + ',' + p.getZ(i), seen = new Set(), n = g.index ? g.index.count : p.count, at = i => g.index ? g.index.getX(i) : i; for (let i = 0; i < p.count; i++) p.setXYZ(i, Math.round(p.getX(i) / s) * s, Math.round(p.getY(i) / s) * s, Math.round(p.getZ(i) / s) * s);
+  for (let i = 0; i < n; i += 3) { const a = at(i), b = at(i + 1), c = at(i + 2), A = q(a), B = q(b), C = q(c); if (A === B || B === C || A === C) continue; const k = [A, B, C].sort().join(); if (seen.has(k)) continue; seen.add(k); L.push(a, b, c); } o.setIndex(L); return o;
+};
 export class Weapons {
   constructor(view, mat) {
     this.vm = {}; this.g = {}; this.t = 0; this.out = { p0: [0, 0, 0], r0: [0, 0, 0] }; this.calm = '';
@@ -140,6 +144,8 @@ export class Weapons {
   }
   // Оружие в руках напарника: ствол смотрит вдоль −z, рукоять у начала координат
   held(k) { return (this.hg ||= {})[k] ||= this.bare(k); }
+  // То же издали: вершины сдвинуты к сетке 2 см, исчезнувшие треугольники выброшены. Полная модель весит больше, чем вся дальняя фигура
+  far(k) { return (this.fg ||= {})[k] ||= rough(this.held(k), .02); }
   bare(k) { const root = this.g[k].root, L = []; root.updateWorldMatrix(true, true); const inv = root.matrixWorld.clone().invert(); root.traverse(m => { if (!m.isMesh || /^(lh|rh|hold|rack|rb)$/.test(m.name)) return; const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); L.push(g); }); const g = mergeGeometries(L); g.computeBoundingSphere(); return g; }
   // Та же модель без рук, лежащая на боку, — для предмета, который можно подобрать
   pickup(k) { const root = this.g[k].root, L = []; root.updateWorldMatrix(true, true); const inv = root.matrixWorld.clone().invert(); root.traverse(m => { if (!m.isMesh || /^(lh|rh|hold|rack|rb|lamp)$/.test(m.name)) return; const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); L.push(g); }); const g = mergeGeometries(L); g.rotateZ(Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox; g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); g.computeBoundingSphere(); return g; }

@@ -8,17 +8,21 @@ import { store } from '../game.js';
 import { PROTO } from './link.js';
 import { cleanText, allow } from './chat.js';
 
-export const MAX = 2; // сеть и сервер рассчитаны на четверых, но игроков больше двух включим после замеров на настоящих телефонах
+export const MAX = 6; // вместе с хозяином. Решает только хозяин: он отвечает на «здравствуйте» по одному, поэтому двое не займут одно последнее место
 export const COOP = 'last-wagon-coop-1', RATE = 1 / 12, DOWN = 60, REVIVE = 40;
 const KEYS = ['player', 'w', 'ui', 'input', 'reading', 'dead', 'dmgDir', 'throwCd', 'boxCd', 'hold', 'useL', 'useT', 'hurtT', 'onNote', 'shake'], PF = ['slept', 'box', 'wst', 'wmed', 'wtea', 'wgun'];
 // Звуки, которые слышит только сам игрок, и звуки, которые каждый телефон создаёт сам
 const OWN = new Set(['pistol', 'shotgun', 'smg', 'rifle', 'step', 'stepG', 'stepM', 'stepT', 'mag', 'slide', 'pump', 'empty', 'swing', 'heal', 'hurt', 'tick', 'pick', 'paper', 'thump', 'flare', 'sting', 'clank', 'locked']), LOCAL = new Set(['step', 'joint']);
+// Места в проходе вагонов: там всегда свободно. Каждому своё, чтобы шестеро не появились в одной точке
+const SPOTS = [[-13.8, 9.9], [-15.2, 9.7], [-16.6, 9.9], [-18, 9.7], [-19.4, 9.9], [-20.8, 9.7], [-22.2, 9.9], [-23.6, 9.7], [-12.4, 9.7], [-11, 9.9]], HOLD = 60000;
+// Насколько крепче враги, когда играют 1, 2 … 6 человек. Одновременно на экране их больше не становится: это предел слабых телефонов
+const TOUGH = [1, 1, 1.25, 1.45, 1.6, 1.75, 1.9];
 const hyp = Math.hypot, num = (v, a = -200, b = 200) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : 0, copy = o => JSON.parse(JSON.stringify(o)), kit = () => ({ pistol: { mag: 8 }, shotgun: null, smg: null, rifle: null, slots: ['pistol'], res: { pistol: 32, shotgun: 0, smg: 0, rifle: 0 }, med: 1, cans: 0, cur: 'pistol', flares: 0, bolts: 1 });
 const people = L => L.length < 2 ? L[0] || '' : L.slice(0, -1).join(', ') + ' и ' + L[L.length - 1];
 
 export class Host extends Party {
   constructor(app, me, max = MAX) {
-    super(app); this.max = max; this.playing = this.live = false; this.last = {}; this.dyn = new Map(); this.en = new Map(); this.nid = 0; this.n = 0; this.acc = 0; this.snd = []; this.clips = []; this.puffs = []; this.actor = null; this.local = 0; this.dirtyAll = 0; this.over = 0; this.vote = null; this.saved = {}; this.stat = { snap: 0, max: 0 }; this.frozen = false;
+    super(app); this.max = max; this.playing = this.live = false; this.last = {}; this.dyn = new Map(); this.en = new Map(); this.nid = 0; this.n = 0; this.acc = 0; this.snd = []; this.clips = []; this.puffs = []; this.actor = null; this.local = 0; this.dirtyAll = 0; this.over = 0; this.vote = null; this.saved = {}; this.kt = new Map(); this.uid = 0; this.stat = { snap: 0, max: 0 }; this.frozen = false;
     this.host = { k: 0, id: 0, token: me.token, name: me.name || 'Машинист', look: me.look, on: true, ready: true, P: this.game.player, pf: {}, left: 0 }; this.all = [this.host]; this.cur = this.host; this.fc = this.host; this.by = {}; this.patch();
   }
   get client() { return false; } get mine() { return this.cur === this.host; } get remote() { return this.cur !== this.host; }
@@ -35,10 +39,17 @@ export class Host extends Party {
   each(fn) { for (const c of this.all) if (c.on) this.with(c, c, fn); } // и тем, кто ещё загружается
   // ---------- Игроки для мира ----------
   folk() { const L = this.fl ||= []; L.length = 0; for (const c of this.all) if (this.up(c)) L.push(c.P); return L; }
-  target(e) { const g = this.game, t = e.tg; if (t && this.up(t) && g.time < e.tgT) return t.P; let b = null, bd = 1e9; for (const c of this.all) if (this.up(c)) { const d = hyp(c.P.x - e.x, c.P.z - e.z) * (c === t ? .7 : 1); if (d < bd) { bd = d; b = c; } } e.tg = b; e.tgT = g.time + .5; return b ? b.P : this.host.P; }
-  hurt(P, n, e) { const c = this.all.find(c => c.P === P); if (c && this.up(c)) this.with(c, c, () => this.game.hurtPlayer(n, e)); }
-  // Вдвоём стрелков больше, поэтому враги крепче на четверть за каждого товарища
-  get tough() { return 1 + .25 * (this.all.filter(c => c.on).length - 1); }
+  target(e) { const g = this.game, t = e.tg; if (t && this.up(t) && g.time < e.tgT) return t.P; let b = null, bd = 1e9; for (const c of this.all) if (this.up(c)) { const d = hyp(c.P.x - e.x, c.P.z - e.z) * (c === t ? .7 : 1) + (c.safe > g.time ? 40 : 0); if (d < bd) { bd = d; b = c; } } e.tg = b; e.tgT = g.time + .5; return b ? b.P : this.host.P; }
+  hurt(P, n, e) { const c = this.all.find(c => c.P === P); if (c && this.up(c) && !(c.safe > this.game.time)) this.with(c, c, () => this.game.hurtPlayer(n, e)); }
+  // Сложность считается по тем, кто сейчас действительно в игре: не по местам в комнате и не по отключившимся
+  get crew() { let n = 0; for (const c of this.all) if (c.on) n++; return Math.max(1, n); }
+  get tough() { return TOUGH[Math.min(6, this.crew)]; }
+  // Втроём и больше: нападающих прибавляется, но приходят они по очереди. Вдвоём волны прежние
+  more(W) { const n = Math.round(W.length * .15 * (this.crew - 2)); if (n < 1) return W; const L = W.map(q => [...q]); for (let i = 0; i < n; i++) { const a = W[Math.floor((i + .5) * W.length / n)]; L.push([Math.min(96, a[0] + 5), a[1] === 'p' ? 'w' : a[1]]); } return L.sort((a, b) => a[0] - b[0]); }
+  // Находки делятся на всех, поэтому в большой компании патронов в них больше
+  get plenty() { return 1 + .2 * Math.max(0, this.crew - 2); }
+  // Врагов одновременно — не больше, чем тянет самый слабый телефон в комнате
+  get cap() { let n = this.game.maxEnemies; for (const c of this.all) if (c.on && c.en) n = Math.min(n, c.en); return n; }
   cans() { return this.all.reduce((a, c) => a + ((c === this.cur ? this.game.S.inv : c.inv)?.cans || 0), 0); }
   // Поле погони своё у каждого игрока; волны считаются по очереди, нагрузка та же, что и в одиночной игре
   chase(dt) {
@@ -46,52 +57,80 @@ export class Host extends Party {
     if (g.fieldT > 0) return; const L = this.all.filter(c => this.up(c)); g.fieldT = .28 / Math.max(1, L.length); if (!g.enemies.length || !L.length) return; const c = this.fc = L[(L.indexOf(this.fc) + 1) % L.length], k = N.nearest(c.P.x, c.P.z); if (k < 0) { c.P.field?.fill(-1); c.fC = -1; } else if (k !== c.fC || c.fV !== N.ver || !c.P.field) N.start(k);
   }
   // ---------- Голос ----------
-  voice(s) { return this.peers().some(c => c.on) && this.link.voice(0, 0, s); } mic(v) { this.host.mic = v; this.room(); }
-  got(k) { const c = this.peers().find(c => c.k === k); if (c) this.to(c, { t: 'vgot' }); }
-  hears(id, s) { const c = this.by[id]; if (!c?.on) return; this.app.voice.hear(c.k, s); for (const q of this.peers()) if (q !== c && q.on) this.link.voice(q.id, c.k, s); }
+  // Раздаёт его сервер комнаты: хозяин отправляет свою речь один раз и чужую не пересылает
+  voice(s) { return this.peers().some(c => c.on) && this.link.voice(s); } mic(v) { this.host.mic = v; this.room(); }
+  got(k) { const c = this.peers().find(c => c.k === k), t = performance.now(); if (c && t - (c.vg || 0) > 500) { c.vg = t; this.to(c, { t: 'vgot' }); } }
+  hears(k, s) { if (this.all.some(c => c.k === k && c.on)) this.app.voice.hear(k, s); }
   // Был ли в этом рейсе товарищ, который не ушёл сам
   get company() { return this.peers().some(c => c.on || !c.gone); }
   // ---------- Комната ----------
   open(link) { this.link = link; this.hb = setInterval(() => { if (link.ok && performance.now() - link.t > 900) link.send(0, { t: 'hb' }); if (link.ok && ++this.hbN % 3 === 0) { for (const c of this.peers()) if (c.on) this.to(c, { t: 'pi', n: Math.round(performance.now()) }); if (!this.playing) this.room(); } }, 1000); this.hbN = 0; }
+  // Отказ: причина успевает дойти, потом соединение закрывается. Место за это время мог занять другой — его не трогаем
+  no(id, x) { this.link.send(id, { t: 'no', x }); this.kill(id, 400); }
+  kill(id, ms) { clearTimeout(this.kt.get(id)); this.kt.set(id, setTimeout(() => { this.kt.delete(id); this.link?.kick(id); }, ms)); }
+  spare(id) { clearTimeout(this.kt.get(id)); this.kt.delete(id); }
+  // Соединение появилось. Кто не представился, место не занимает
+  join(id) { this.miss?.delete(id); this.spare(id); if (!this.by[id]) this.kill(id, 12000); }
+  // Хозяин вернулся после обрыва. fresh — комната на сервере создана заново: прежних соединений нет, товарищи представятся ещё раз.
+  // Иначе сервер перечисляет, кто остался; остальные ушли, пока хозяина не было
+  back(fresh) { const L = Object.keys(this.by).map(Number); if (fresh) { this.mute = 1; for (const id of L) this.leave(id); this.mute = 0; return; } const M = this.miss = new Set(L); setTimeout(() => { if (this.miss === M) { this.miss = null; for (const id of M) this.leave(id); } }, 1500); }
   hello(id, o) {
-    const no = x => { this.link.send(id, { t: 'no', x }); setTimeout(() => this.link.kick(id), 400); }; if (o.v !== PROTO) return no('Версии игры не совпадают. Установите одинаковую версию на оба телефона.'); const token = String(o.token || '').slice(0, 24) || 'g' + id; let c = this.peers().find(c => c.token === token);
-    if (!c && this.all.filter(c => c.on).length >= this.max) return no('В комнате уже нет места.'); if (c?.on && c.id !== id) { this.link.kick(c.id); delete this.by[c.id]; }
-    if (!c) { const M = this.saved[token]; c = { k: Math.max(...this.all.map(c => c.k)) + 1, token, inv: copy(M?.inv || kit()), pf: { ...M?.pf }, left: 0, P: this.body(M), w: { cd: 0, rel: 0, kick: 0, sw: 1, ads: 0, melee: 0, heal: 0 }, reading: false, dead: 0, dmgDir: null, throwCd: 0, boxCd: 0, hold: 0, useL: null, useT: 0, hurtT: 0, onNote: null, shake: 0, seq: 0, tq: 0 }; c.player = c.P; c.ui = new PeerUI(this, c); this.all.push(c); }
-    c.id = id; this.by[id] = c; c.on = true; c.gone = 0; c.mic = 'off'; c.rtt = 0; c.away = false; c.busy = this.playing; c.ready = false; c.touch = !!o.touch; c.input = { touch: c.touch, reset() { }, lock() { }, unlock() { }, pressed: new Set(), keys: new Set() }; c.look = String(o.look || '').slice(0, 24); let n = String(o.name || '').slice(0, 14) || 'Напарник'; if (this.all.some(q => q !== c && q.name === n)) n = n.slice(0, 12) + ' ' + (c.k + 1); c.name = n; c.clock = new Clock(); c.tr = new Track([2, 3]); const m = this.mate(c.k); m.name = n; m.look = c.look; m.hk = '';
-    this.to(c, { t: 'ok', k: c.k, max: this.max }); { const L = this.app.chat.L.filter(m => m.k !== undefined).slice(-20); if (L.length) this.to(c, { t: 'chats', L: L.map(m => ({ k: m.k, n: m.own ? this.host.name : m.n, x: m.x })) }); } this.room(); if (this.playing) { this.ui.toast(`${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); }
+    this.spare(id); const no = x => this.no(id, x); if (o.v !== PROTO) return no(o.v > PROTO ? 'Версии игры не совпадают: у хозяина комнаты старая. Хозяину нужно обновить игру.' : 'Версии игры не совпадают: у вас старая. Обновите игру и откройте приглашение снова.');
+    const token = String(o.token || '').slice(0, 24) || 'g' + id, t = performance.now(); if (token === this.host.token) return no('Вы хозяин этой комнаты. Она открыта в другой вкладке или окне: играйте там.');
+    const old = this.by[id]; if (old && old.token !== token) this.leave(id); let c = this.peers().find(c => c.token === token); const O = this.all.filter(q => q !== c), on = O.filter(q => q.on).length;
+    if (on >= this.max) return no(`Комната заполнена: заняты все места (${this.max}).`); if (on + O.filter(q => !q.on && !q.gone && t - q.offT < HOLD).length >= this.max) return no('Комната заполнена: последнее место ждёт игрока, у которого пропала связь. Попробуйте через минуту.');
+    // Тот же человек открыл игру ещё раз: персонаж остаётся один и переходит к новому соединению
+    if (c?.on && c.id !== id) { delete this.by[c.id]; this.no(c.id, 'Игра открыта в другом окне: вы продолжаете там. Здесь соединение закрыто.'); }
+    const M = this.saved[token], fresh = !c; if (fresh) { while (this.all.length > 9) this.forget(this.peers().filter(q => !q.on).sort((a, b) => a.offT - b.offT)[0]); let k = 1; while (this.all.some(q => q.k === k)) k++; c = { k, u: ++this.uid, token, inv: copy(M?.inv || kit()), pf: { ...M?.pf }, left: 0, P: this.body(M), w: { cd: 0, rel: 0, kick: 0, sw: 1, ads: 0, melee: 0, heal: 0 }, reading: false, dead: 0, dmgDir: null, throwCd: 0, boxCd: 0, hold: 0, useL: null, useT: 0, hurtT: 0, onNote: null, shake: 0, seq: 0, tq: 0 }; c.player = c.P; c.ui = new PeerUI(this, c); this.all.push(c); }
+    if (!this.stay(c, fresh ? M?.x == null : !c.on && c.at !== this.game.ch?.key)) Object.assign(c.P, this.spot(c));
+    c.id = id; this.by[id] = c; c.on = true; c.gone = 0; c.mic = 'off'; c.rtt = 0; c.away = false; c.busy = this.playing; c.ready = false; c.touch = !!o.touch; c.en = num(o.en, 2, 9); c.input = { touch: c.touch, reset() { }, lock() { }, unlock() { }, pressed: new Set(), keys: new Set() }; c.look = String(o.look || '').slice(0, 24); let n = String(o.name || '').slice(0, 14) || 'Игрок'; if (this.all.some(q => q !== c && q.name === n)) n = n.slice(0, 12) + ' ' + (c.k + 1); c.name = n; c.clock = new Clock(); c.tr = new Track([2, 3]); const m = this.mate(c.k); m.name = n; m.look = c.look; m.hk = '';
+    this.link.name(id, c.k); this.to(c, { t: 'ok', k: c.k, max: this.max, c: this.link.code ? this.link.code + (this.link.tag || '') : '' }); { const L = this.app.chat.L.filter(m => m.k !== undefined).slice(-20); if (L.length) this.to(c, { t: 'chats', L: L.map(m => ({ k: m.k, n: m.own ? this.host.name : m.n, x: m.x })) }); } this.room(); if (this.playing) { this.ui.toast(fresh && !M ? `${n} входит в игру` : `${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); else c.wait = 1; }
   }
+  // Можно ли оставить игрока там, где он был: та же станция, не в стене, не в уехавшем поезде и рядом никто не поджидает
+  stay(c, lost) { if (lost) return false; if (!this.live) return true; const g = this.game, P = c.P, N = g.nav, k = N.cell(P.x, P.z); return k >= 0 && !!N.free[k] && (!g.ride || g.level.inTrain(P.x, 1, P.z)) && !g.enemies.some(e => e.alive && hyp(e.x - P.x, e.z - P.z) < 5); }
+  // Свободное место в поезде: подальше от врагов и не на голове у товарища
+  spot(c) {
+    const g = this.game, N = this.live && g.nav, E = this.live ? g.enemies.filter(e => e.alive && Number.isFinite(e.x)) : [], O = this.all.filter(q => q !== c && (q.on || q === this.host)).map(q => q === this.host && !this.live ? { x: SPOTS[0][0], z: SPOTS[0][1] } : q.P); let b = SPOTS[0], bs = -1e9;
+    SPOTS.forEach(([x, z], i) => { if (N && !N.free[N.cell(x, z)]) return; let d = 1.2, e = 8; for (const P of O) d = Math.min(d, hyp(P.x - x, P.z - z)); for (const q of E) e = Math.min(e, hyp(q.x - x, q.z - z)); const s = d * 8 + e * 2 - i * .1; if (s > bs) { bs = s; b = SPOTS[i]; } }); return { x: b[0], z: b[1], yaw: 1.95 };
+  }
+  // Ушедший насовсем не занимает строку в списке; его вещи ждут в сохранении рейса
+  keep(c) { const P = c.P; return { name: c.name, look: c.look, inv: copy(c.inv), pf: { ...c.pf }, hp: P.hp, x: P.x, z: P.z, yaw: P.yaw }; }
+  forget(c) { if (!c) return; delete this.saved[c.token]; this.saved[c.token] = this.keep(c); this.all = this.all.filter(q => q !== c); this.drop(c.k); if (this.fc === c) this.fc = this.host; }
   // Чат: хозяин подписывает и рассылает всем, в том числе тем, кто ещё загружается
   chat(x, c = this.host) { x = cleanText(x); if (!x) return; if (!allow(c)) { const o = { t: 'chat', x: 'Слишком часто. Подождите пару секунд.' }; c === this.host ? this.app.chat.add(o) : this.to(c, o); return; } const o = { t: 'chat', k: c.k, n: c.name, x }; this.app.chat.add(o); for (const q of this.peers()) if (q.on) this.to(q, o); }
-  body(M) { return { x: M?.x ?? -13.8, z: M?.z ?? 9.9, y: 1.62, yaw: M?.yaw ?? 1.95, pitch: 0, hp: Math.max(55, M?.hp ?? 100), light: true, sneaking: true, running: false, speed: 0, bob: 0, vx: 0, vz: 0, field: null }; }
+  body(M) { return { x: M?.x ?? SPOTS[0][0], z: M?.z ?? SPOTS[0][1], y: 1.62, yaw: M?.yaw ?? 1.95, pitch: 0, hp: Math.max(55, M?.hp ?? 100), light: true, sneaking: true, running: false, speed: 0, bob: 0, vx: 0, vz: 0, field: null }; }
   leave(id) {
-    const c = this.by[id]; if (!c) return; delete this.by[id]; c.on = false; c.busy = false; if (!this.playing) { this.all = this.all.filter(q => q !== c); this.drop(c.k); this.room(); return; }
-    const g = this.game; c.ui.panel = false; c.ui.v = c.ui.close = c.ui.noteDone = null; c.ui.dirty = false; c.reading = false; c.onNote = null; if (c.inv.cans) { const n = c.inv.cans; c.inv.cans = 0; (this.mine ? g.S.inv : this.host.inv).cans += n; this.ui.toast(`Канистры товарища у вас: ${n}`); } this.ui.toast(c.bye ? `${c.name} покидает игру` : `${c.name}: связь потеряна`); c.gone = c.bye; c.bye = 0; this.dirtyAll = 1; this.room(); this.voted();
+    this.spare(id); const c = this.by[id]; if (!c) return; delete this.by[id]; c.on = false; c.busy = false; c.wait = 0; c.offT = performance.now(); c.at = this.live ? this.game.ch.key : ''; if (!this.playing) { this.all = this.all.filter(q => q !== c); this.drop(c.k); this.room(); return; }
+    const g = this.game; c.ui.panel = false; c.ui.v = c.ui.close = c.ui.noteDone = null; c.ui.dirty = false; c.reading = false; c.onNote = null; if (c.inv.cans) { const n = c.inv.cans; c.inv.cans = 0; (this.mine ? g.S.inv : this.host.inv).cans += n; this.ui.toast(`Канистры теперь у вас: ${n}`); } if (!this.mute) this.all1t(c.bye ? `${c.name} покидает игру` : `${c.name}: связь потеряна`); c.gone = c.bye; c.bye = 0; if (c.gone) this.forget(c); this.dirtyAll = 1; this.room(); this.voted();
   }
-  room() { const L = this.all.filter(c => c.on || this.playing).map(c => ({ k: c.k, name: c.name, look: c.look, ready: c === this.host || c.ready ? 1 : 0, on: c.on ? 1 : 0, mic: c.mic || 'off', ms: c.rtt || 0 })); this.link?.send(0, { t: 'room', L, playing: this.playing ? 1 : 0, max: this.max, about: this.about || '' }); this.app.room(L); this.link?.about({ name: this.host.name, playing: this.playing ? 1 : 0, about: this.about || '', v: PROTO }); }
-  to(c, o) { if (c.on) this.link.send(c.id, o); } toIn(o) { for (const c of this.all) if (c.on && c !== this.host && !c.busy) this.link.send(c.id, o); }
+  room() { const L = this.all.filter(c => c.on || this.playing).map(c => ({ k: c.k, u: c.u || 0, name: c.name, look: c.look, ready: c === this.host || c.ready ? 1 : 0, on: c.on ? 1 : 0, mic: c.mic || 'off', ms: c.rtt || 0 })); this.link?.send(0, { t: 'room', L, playing: this.playing ? 1 : 0, max: this.max, about: this.about || '' }); this.app.room(L); this.link?.about({ name: this.host.name, playing: this.playing ? 1 : 0, about: this.about || '', v: PROTO }); }
+  to(c, o) { if (c.on) this.link.send(c.id, o); } // Одно сообщение на всех, раздаёт его сервер. Кто ещё загружается, лишнее пропускает и потом получает всё целиком
+  toIn(o) { if (this.all.some(c => c.on && c !== this.host && !c.busy)) this.link.send(0, o); }
+  all1t(x) { UI.prototype.toast.call(this.ui, x); this.toIn({ t: 'toast', x }); }
   others(c, x) { if (c !== this.host) UI.prototype.toast.call(this.ui, x); for (const q of this.peers()) if (q !== c && !q.busy) this.to(q, { t: 'toast', x }); }
   // ---------- Рейс и станции ----------
-  start(S) { this.saved = S.mates || {}; for (const c of this.peers()) { const M = this.saved[c.token]; if (M) { c.inv = copy(M.inv); c.pf = { ...M.pf }; Object.assign(c.P, this.body(M)); } } this.playing = true; this.vote = null; this.room(); }
+  start(S) { this.saved = S.mates || {}; for (const c of this.peers()) { const M = this.saved[c.token]; if (M) { c.inv = copy(M.inv); c.pf = { ...M.pf }; Object.assign(c.P, this.body(M), M.x == null ? this.spot(c) : null); } } this.playing = true; this.vote = null; this.room(); }
   // Станция известна: гости начинают строить её одновременно с хозяином
   station() { this.live = false; this.last = {}; this.dyn.clear(); this.en.clear(); this.snd.length = this.clips.length = this.puffs.length = 0; const s = this.game.runSave(); this.voted(1); for (const c of this.peers()) if (c.on) { const M = s.mates?.[c.token]; this.go(c, { ...s, inv: M?.inv || c.inv, hp: M?.hp ?? c.P.hp, x: M?.x ?? c.P.x, z: M?.z ?? c.P.z, yaw: M?.yaw ?? c.P.yaw }); } }
   now(c) { return this.as(null, () => { const S = this.game.S, P = c.P; return { ...S, inv: c.inv, hp: P.hp, x: P.x, z: P.z, yaw: P.yaw }; }); }
-  go(c, S) { c.busy = true; c.tr.clear(); c.tq++; c.seq = 0; this.to(c, { t: 'go', S: { ...S, mates: undefined }, tq: c.tq }); }
-  pack(S, next) { const M = { ...this.saved }; for (const c of this.peers()) { const P = c.P, inv = copy(c.inv); if (next) inv.cans = Math.min(2, inv.cans); delete M[c.token]; M[c.token] = { name: c.name, look: c.look, inv, pf: next ? {} : { ...c.pf }, hp: next ? Math.max(60, P.hp) : P.hp, x: P.x, z: P.z, yaw: P.yaw }; } for (const k of Object.keys(M).slice(0, -6)) delete M[k]; this.saved = M; S.mates = M; }
-  restore() { const g = this.game, M = g.S.mates || {}; this.cur = this.host; for (const c of this.peers()) { const m = M[c.token]; if (m) { c.inv = copy(m.inv); c.pf = { ...m.pf }; Object.assign(c.P, this.body(m)); } c.P.hp = Math.max(55, c.P.hp); c.P.field = null; c.fC = -1; c.fell = 0; c.left = 0; c.reading = false; c.onNote = null; c.ui.clear(); c.throwCd = c.boxCd = 0; g.spare(c.inv); c.dirty = 1; } this.host.fell = 0; this.host.left = 0; this.over = 0; }
-  applied() { const g = this.game; g.player.field = g.playerField; this.host.fC = g.fieldC; this.host.fV = g.fieldV; this.live = true; this.last = {}; this.dyn.clear(); this.en.clear(); this.acc = 1; for (const c of this.peers()) if (c.on && !c.busy) this.same(c); if (this.again) { this.again = 0; for (const c of this.peers()) if (c.on) this.go(c, this.now(c)); } }
+  go(c, S) { c.wait = 0; c.busy = true; c.tr.clear(); c.tq++; c.seq = 0; this.to(c, { t: 'go', S: { ...S, mates: undefined }, tq: c.tq }); }
+  // next — переезд: место на прежней станции больше ничего не значит, кроме места в поезде
+  pack(S, next) { const M = { ...this.saved }, inT = P => this.game.level.inTrain(P.x, 1, P.z); if (next) for (const k in M) { const { x, z, ...m } = M[k]; M[k] = { ...m, pf: {} }; } for (const c of this.peers()) { const P = c.P, m = this.keep(c); if (next) { m.inv.cans = Math.min(2, m.inv.cans); m.pf = {}; m.hp = Math.max(60, P.hp); if (!inT(P)) Object.assign(m, this.spot(c)); } delete M[c.token]; M[c.token] = m; } for (const k of Object.keys(M).slice(0, -8)) delete M[k]; this.saved = M; S.mates = M; }
+  restore() { const g = this.game, M = g.S.mates || {}; this.cur = this.host; for (const c of this.peers()) { const m = M[c.token]; if (m) { c.inv = copy(m.inv); c.pf = { ...m.pf }; Object.assign(c.P, this.body(m), m.x == null ? this.spot(c) : null); } c.safe = 0; c.P.hp = Math.max(55, c.P.hp); c.P.field = null; c.fC = -1; c.fell = 0; c.left = 0; c.reading = false; c.onNote = null; c.ui.clear(); c.throwCd = c.boxCd = 0; g.spare(c.inv); c.dirty = 1; } this.host.fell = 0; this.host.left = 0; this.over = 0; }
+  applied() { const g = this.game; g.player.field = g.playerField; this.host.fC = g.fieldC; this.host.fV = g.fieldV; this.live = true; this.last = {}; this.dyn.clear(); this.en.clear(); this.acc = 1; for (const c of this.peers()) if (c.on && !c.busy) this.same(c); if (this.again) { this.again = 0; for (const c of this.peers()) if (c.on) this.go(c, this.now(c)); } for (const c of this.peers()) if (c.on && c.wait) { if (!this.stay(c)) Object.assign(c.P, this.spot(c)); this.go(c, this.now(c)); } }
   same(c) { if (c.sig === this.sig()) return true; this.to(c, { t: 'bye', x: 'На этом телефоне станция собралась не так, как у хозяина. Обновите браузер или приложение на обоих телефонах. На следующей станции можно подключиться снова.' }); return false; }
   sig() { const g = this.game; let h = g.level.cols.length; for (const k of Object.keys(g.items)) for (let i = 0; i < k.length; i++) h = h * 31 + k.charCodeAt(i) | 0; return h; }
   // ---------- Упавшие ----------
   step(dt) {
     const g = this.game; for (const c of this.all) {
       if (c !== this.host) { c.throwCd -= dt; c.boxCd = Math.max(0, c.boxCd - dt); } if (c.P.hp > 0) { if (c.fell) { c.fell = 0; c.left = 0; } continue; }
-      if (!c.fell) { c.fell = 1; c.left = DOWN; this.say(c, `${c.name} падает! Подойдите и поднимите`, 'Вы упали. Напарник может вас поднять.'); this.voted(1); } c.left = Math.max(0, c.left - dt); if (c.left <= 0 && c.on && this.all.some(q => this.up(q))) this.wake(c);
+      if (!c.fell) { c.fell = 1; c.left = DOWN; this.say(c, `${c.name} падает! Подойдите и поднимите`, 'Вы упали. Товарищ может вас поднять.'); this.voted(1); } c.left = Math.max(0, c.left - dt); if (c.left <= 0 && c.on && this.all.some(q => this.up(q))) this.wake(c);
     }
     const L = this.all.filter(c => c.on && !c.busy); if (L.length && L.every(c => c.P.hp <= 0)) { if ((this.over += dt) > 3.2) { this.over = 0; this.again = 1; g.retry(); this.all1('Все упали. Вернулись к контрольной точке.'); } } else this.over = 0;
   }
   // Сообщение: одно самому игроку, другое остальным
   say(c, others, own) { for (const q of this.all) { const x = q === c ? own : others; if (!x || !q.on || q.busy) continue; if (q === this.host) UI.prototype.hint.call(this.ui, x); else this.to(q, { t: 'hint', x }); } } all1(x) { this.say(null, x); }
-  wake(c) { this.place(c, -23.2, 9.7, 1.57); c.P.hp = 35; c.fell = 0; c.dirty = 1; if (c === this.host) { this.game.dead = 0; UI.prototype.inv.call(this.ui, this.game); } this.say(c, `${c.name} приходит в себя в вагоне`, 'Вас дотащили до вагона. Передохните и перевяжитесь.'); }
+  wake(c) { const s = this.spot(c); this.place(c, s.x, s.z, 1.57); c.safe = this.game.time + 3; c.P.hp = 35; c.fell = 0; c.dirty = 1; if (c === this.host) { this.game.dead = 0; UI.prototype.inv.call(this.ui, this.game); } this.say(c, `${c.name} приходит в себя в вагоне`, 'Вас дотащили до вагона. Передохните и перевяжитесь.'); }
   place(c, x, z, yaw) { Object.assign(c.P, { x, z, yaw, vx: 0, vz: 0 }); if (c !== this.host) { c.tq++; c.tr.clear(); this.to(c, { t: 'pos', x, z, yaw, tq: c.tq }); } }
   revive(c) { if (c.P.hp > 0) return; c.P.hp = REVIVE; c.fell = 0; c.left = 0; c.dirty = 1; const by = this.actor || this.host; if (c === this.host) { this.game.dead = 0; UI.prototype.inv.call(this.ui, this.game); } this.game.sound.play('heal', c.P); this.say(c, `${by.name}: ${c.name} снова на ногах`, `${by.name} помогает вам встать.`); }
   // Лежащего товарища можно поднять: действие видно рядом с ним
@@ -114,10 +153,10 @@ export class Host extends Party {
   // ---------- Сообщения гостей ----------
   msg(id, o) {
     const c = this.by[id]; if (!c) { if (o.t === 'hello') this.hello(id, o); return; } if (Array.isArray(o)) return this.pose1(c, o);
-    switch (o.t) {
-      case 'chat': return this.chat(o.x, c); case 'hello': return this.hello(id, o); case 'mic': c.mic = ['on', 'denied', 'none'].includes(o.v) ? o.v : 'off'; this.room(); return; case 'po': { const v = performance.now() - o.n; if (v >= 0 && v < 20000) c.rtt = Math.max(1, Math.round(c.rtt ? c.rtt * .6 + v * .4 : v)); return; } case 'vgot': if (o.k === 0) this.app.voice.heard(); else this.got(o.k); return; case 'ready': c.ready = !!o.v; this.room(); return; case 'look': c.look = String(o.look || '').slice(0, 24); c.name = String(o.name || c.name).slice(0, 14); { const m = this.mate(c.k); m.look = c.look; m.name = c.name; m.hk = ''; } this.room(); return;
+    const g0 = this.game; switch (o.t) {
+      case 'en': c.en = num(o.v, 2, 9); return; case 'chat': return this.chat(o.x, c); case 'hello': return this.hello(id, o); case 'mic': c.mic = ['on', 'denied', 'none'].includes(o.v) ? o.v : 'off'; this.room(); return; case 'po': { const v = performance.now() - o.n; if (v >= 0 && v < 20000) c.rtt = Math.max(1, Math.round(c.rtt ? c.rtt * .6 + v * .4 : v)); return; } case 'vgot': if (o.k === 0) this.app.voice.heard(); else this.got(o.k); return; case 'ready': c.ready = !!o.v; this.room(); return; case 'look': c.look = String(o.look || '').slice(0, 24); c.name = String(o.name || c.name).slice(0, 14); { const m = this.mate(c.k); m.look = c.look; m.name = c.name; m.hk = ''; } this.room(); return;
       case 'away': c.away = !!o.v; if (this.playing && !c.busy) this.say(c, c.away ? `Игра свёрнута: ${c.name}. Поезд подождёт` : `${c.name} снова в игре`); this.dirtyAll = 1; if (c.away) this.voted(1); return; case 'bye': c.bye = 1; return; case 'yes': return this.yes(c);
-      case 'in': if (o.tq !== c.tq) return; c.sig = o.sig; if (this.live && !this.same(c)) return; c.busy = false; c.dirty = 1; c.pk = null; if (this.live) for (const n in this.last) this.to(c, { t: 'sec', n, v: JSON.parse(this.last[n]) }); if (this.live && this.dyn.size) this.to(c, { t: 'dyn', L: [...this.dyn].map(([k, v]) => [k, ...JSON.parse(v)]) }); this.say(c, `${c.name} в игре`); return;
+      case 'in': if (o.tq !== c.tq) return; c.sig = o.sig; if (this.live && !this.same(c)) return; c.busy = false; c.dirty = 1; c.pk = null; c.safe = g0.time + 4; if (this.live) for (const n in this.last) this.to(c, { t: 'sec', n, v: JSON.parse(this.last[n]) }); if (this.live && this.dyn.size) this.to(c, { t: 'dyn', L: [...this.dyn].map(([k, v]) => [k, ...JSON.parse(v)]) }); this.say(c, `${c.name} в игре`); return;
     }
     if (!this.playing || !this.live || c.busy || this.frozen) return; const g = this.game;
     switch (o.t) {
@@ -146,7 +185,7 @@ export class Host extends Party {
   fx(k) { this.clips.push([-1, k]); }
   // ---------- Каждый кадр ----------
   frame(dt) {
-    for (const c of this.peers()) { const m = this.mates.get(c.k); if (!m) continue; m.on = c.on; m.busy = c.busy; m.away = c.away; m.hp = c.P.hp; m.left = c.left; this.pose(m, c.on ? c.tr.at(c.clock.now(110)) : null, dt); } this.hud(); this.big(this.host.P.hp <= 0 && this.host.left ? this.over ? 'Все упали. Возвращаемся к контрольной точке…' : `Вы упали. Напарник может вас поднять: ${Math.ceil(this.host.left)} с` : '');
+    for (const c of this.peers()) { const m = this.mates.get(c.k); if (!m) continue; m.on = c.on; m.busy = c.busy; m.away = c.away; m.hp = c.P.hp; m.left = c.left; this.pose(m, c.on ? c.tr.at(c.clock.now(110)) : null, dt); } this.hud(); this.big(this.host.P.hp <= 0 && this.host.left ? this.over ? 'Все упали. Возвращаемся к контрольной точке…' : `Вы упали. Товарищ может вас поднять: ${Math.ceil(this.host.left)} с` : '');
     if (this.vote && (this.vote.t -= dt) < 0) { this.voted(1); this.all1('Отправление отложено: не все нажали «Готов ехать».'); }
     this.acc += dt; if (this.acc < RATE) return; this.acc = Math.min(this.acc - RATE, RATE); if (this.live && this.link.ok) this.tick();
   }
@@ -155,7 +194,7 @@ export class Host extends Party {
     const s = this.snapshot(); this.link.snap(s); if (this.snd.length || this.clips.length || this.puffs.length) { this.toIn({ t: 'ev', s: this.snd, a: this.clips, p: this.puffs }); this.snd = []; this.clips = []; this.puffs = []; }
     const S = g.S, all = this.dirtyAll; this.dirtyAll = 0; this.sec('doors', S.doors); this.sec('drops', S.drops || []); this.sec('it', Object.values(g.items).map(i => i.mesh.visible ? 1 : 0).join('')); if (all || n % 2) { this.sec('npc', g.npcs.map(q => [q.id, NAMES[q.id] || '', RIGS[q.id] || q.id, cm(q.x), cm(q.z), mr(q.rig.root.rotation.y), q.rig.sit ? 1 : 0, cm(q.rig.sitY || 0)])); this.dyns(); }
     const R = [() => { const f = { ...S.f }; for (const k of PF) delete f[k]; this.sec('f', f); }, () => this.sec('G', S.G), () => { const { hist, plans, names, ...run } = S.run; this.sec('run', { ...run, hist: hist.slice(-6) }); }, () => this.sec('obj', (g.targets || []).map(q => q[1] ? [q[0], cm(q[1].x), cm(q[1].y), cm(q[1].z)] : [q[0]]))]; if (all) R.forEach(f => f()); else R[n % 4]();
-    for (const c of P) { if (all || (n + c.k) % 2) this.prompt(c); c.ui.flush(); if (c.dirty) { c.dirty = 0; this.to(c, { t: 'inv', i: c.inv, s: c.seq, hp: c.P.hp }); } }
+    const turn = P.length > 3 ? 3 : 2; for (const c of P) { if (all || (n + c.k) % turn === 0) this.prompt(c); /* подсказки считаются по очереди: чем больше гостей, тем реже каждому */ c.ui.flush(); if (c.dirty) { c.dirty = 0; this.to(c, { t: 'inv', i: c.inv, s: c.seq, hp: c.P.hp }); } }
   }
   prompt(c) { const g = this.game, u = c.P.hp > 0 && !c.reading && !c.away ? this.as(c, () => { const u = g.findUse(true); g.useL = null; return u; }) : null, v = u ? [u.label, u.hold || 0, u.off ? 1 : 0] : 0, k = JSON.stringify(v); if (k !== c.pk) { c.pk = k; this.to(c, { t: 'use', u: v }); } }
   sec(n, v) { const j = JSON.stringify(v); if (this.last[n] === j) return; this.last[n] = j; this.toIn({ t: 'sec', n, v }); }
@@ -183,5 +222,5 @@ export class Host extends Party {
   puff(a) { if (this.local || !this.live || a[3] < 2 || this.puffs.length > 5) return; const [x, y, z, n, c, sp, size, up] = a; this.puffs.push([cm(x), cm(y), cm(z), n, ...c.map(cm), Math.round(sp * 10), Math.round(size * 1000), Math.round(up * 10)]); }
   // ---------- Сон и выход ----------
   sleep(v) { this.link?.send(0, { t: v ? 'sleep' : 'wake' }); }
-  end(x) { clearInterval(this.hb); const s = this.game.sound; this.as(null, () => { }); if (this.playing && this.live && this.game.player.hp > 0) this.game.checkpoint(); store.flush(); this.link?.send(0, { t: 'bye', x: x || 'Хозяин закончил игру. Прогресс рейса сохранён на его телефоне.' }); this.link?.stop(); for (const k of ['toast', 'saved', 'hint', 'place', 'train', 'sub', 'choice']) delete this.ui[k]; delete s.play; super.end(); }
+  end(x) { clearInterval(this.hb); for (const t of this.kt.values()) clearTimeout(t); this.kt.clear(); const s = this.game.sound; this.as(null, () => { }); if (this.playing && this.live && this.game.player.hp > 0) this.game.checkpoint(); store.flush(); this.link?.send(0, { t: 'bye', x: x || 'Хозяин закончил игру. Прогресс рейса сохранён на его телефоне.' }); this.link?.stop(); for (const k of ['toast', 'saved', 'hint', 'place', 'train', 'sub', 'choice']) delete this.ui[k]; delete s.play; super.end(); }
 }

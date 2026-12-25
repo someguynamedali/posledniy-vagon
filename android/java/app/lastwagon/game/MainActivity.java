@@ -2,8 +2,10 @@ package app.lastwagon.game;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -46,7 +48,17 @@ public class MainActivity extends Activity {
         setContentView(root);
         net = new Net(this);
         createWeb();
+        if (state == null) invited(getIntent()); // после поворота или возвращения системой старая ссылка второй раз не срабатывает
         immersive();
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); invited(i); }
+
+    /** Ссылка-приглашение вида https://…/r/КОДМЕТКА. Из неё берётся только код комнаты: сам адрес приложение не открывает. */
+    private void invited(Intent i) {
+        Uri u = i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? null : i.getData();
+        String p = u == null || !Intent.ACTION_VIEW.equals(i.getAction()) ? null : u.getPath();
+        if (p != null && p.matches("/r/\\d{6}([0-9a-f]{4})?")) net.invited(p.substring(3));
     }
 
     private void createWeb() {

@@ -4,6 +4,7 @@ import { Party, Clock, Track, GUNS, STATES, cm, mr } from './party.js';
 import { Enemy, Clinger, Npc, NAMES, RIGS } from '../enemies.js';
 import { UI } from '../ui.js';
 import { keyOf } from '../run/plan.js';
+import { Q } from '../quality.js';
 const hyp = Math.hypot, wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), ez = (r, dt) => 1 - Math.pow(1 - r / 60, dt * 60);
 
 // Враг на экране гостя: не думает, а повторяет присланное. Удары, крики и падения доигрываются здесь же
@@ -30,10 +31,12 @@ class Rider extends Npc {
 }
 
 export class Guest extends Party {
-  constructor(app, me) { super(app); this.me = me; this.clock = new Clock(); this.back = 120; this.k = -1; this.max = 2; this.seq = 0; this.ack = 0; this.tq = 0; this.u = null; this.S0 = null; this.busy = true; this.L = []; this.noiseR = 0; this.poseT = 0; this.hp = 100; this.ph = new Map(); this.need = {}; this.dynT = {}; this.ghost = null; this.stat = { snaps: 0 }; }
+  constructor(app, me) { super(app); this.me = me; this.clock = new Clock(); this.back = 120; this.k = -1; this.max = 6; this.seq = 0; this.ack = 0; this.tq = 0; this.u = null; this.S0 = null; this.busy = true; this.L = []; this.noiseR = 0; this.poseT = 0; this.hp = 100; this.ph = new Map(); this.need = {}; this.dynT = {}; this.ghost = null; this.stat = { snaps: 0 }; }
   get client() { return true; } get mine() { return true; } get remote() { return false; } get actor() { return null; }
   open(link) { this.link = link; }
-  hi() { this.link.send({ t: 'hello', v: this.app.PROTO, name: this.me.name, look: this.me.look, token: this.me.token, touch: this.game.input.touch ? 1 : 0 }); }
+  hi() { this.link.send({ t: 'hello', v: this.app.PROTO, name: this.me.name, look: this.me.look, token: this.me.token, touch: this.game.input.touch ? 1 : 0, en: this.en = Q.en }); }
+  // Качество графики сменилось: хозяин ставит предел врагов по самому слабому телефону
+  tune() { if (this.en && this.en !== Q.en) this.link?.send({ t: 'en', v: this.en = Q.en }); }
   bind(fn) { return fn; } acting(fn) { fn(); } each(fn) { fn(); } types() { return super.types(); }
   close(x, z) { const P = this.game.player; let b = P, bd = P.hp > 0 ? hyp(P.x - x, P.z - z) : 1e9; for (const m of this.mates.values()) if (m.av && m.hp > 0) { const d = hyp(m.st.x - x, m.st.z - z); if (d < bd) { bd = d; b = m.st; } } return b; }
   folk() { return [this.game.player]; }
@@ -50,7 +53,7 @@ export class Guest extends Party {
   // ---------- Сообщения хозяина ----------
   msg(o, vol) {
     if (vol) return this.snap(o); const g = this.game, ui = this.ui; switch (o.t) {
-      case 'hb': return; case 'pi': this.link.send({ t: 'po', n: o.n }); return; case 'vgot': this.app.voice.heard(); return; case 'ok': this.k = o.k; this.max = o.max; this.app.joined(); return; case 'no': return this.app.left(o.x); case 'bye': return this.app.left(o.x); case 'sleep': return this.app.wait('Хозяин свернул игру. Мир стоит и ждёт его.', 1); case 'wake': return this.app.wait();
+      case 'hb': return; case 'pi': this.link.send({ t: 'po', n: o.n }); return; case 'vgot': this.app.voice.heard(); return; case 'ok': this.k = o.k; this.max = o.max; this.app.joined(o.c); return; case 'no': return this.app.left(o.x); case 'bye': return this.app.left(o.x); case 'sleep': return this.app.wait('Хозяин свернул игру. Мир стоит и ждёт его.', 1); case 'wake': return this.app.wait();
       case 'chat': this.app.chat.add(o); return; case 'chats': this.app.chat.all(o.L); return;
       case 'room': this.app.room(o.L, o); { const ids = new Set(); for (const q of o.L) if (q.k !== this.k) { ids.add(q.k); const m = this.mate(q.k); m.name = q.name; m.look = q.look; m.on = !!q.on; m.hk = ''; } for (const id of [...this.mates.keys()]) if (!ids.has(id)) this.drop(id); } return;
       case 'go': this.S0 = o.S; this.tq = o.tq; this.busy = true; this.seq = this.ack = 0; this.need = {}; this.L.length = 0; this.fresh = 1; for (const m of this.mates.values()) m.tr.clear(); this.ask(); this.app.go(keyOf(o.S.run) === g.ch.key && g.mode !== 'loading' && g.mode !== 'menu'); return;
@@ -106,7 +109,7 @@ export class Guest extends Party {
   slide(k, v, dt) { const d = this.game.level.dyn[k]; if (!d) { delete this.dynT[k]; return; } const m = d.mesh, a = Math.min(1, dt * 11); m.visible = !!v[6]; let far = 0; ['x', 'y', 'z'].forEach((c, i) => { const q = v[i] / 100 - m.position[c], w = v[i + 3] / 100 - m.rotation[c]; far = Math.max(far, Math.abs(q), Math.abs(w)); m.position[c] += Math.abs(q) > 6 ? q : q * a; m.rotation[c] += w * a; }); if (far < .003) delete this.dynT[k]; }
   balls() { const g = this.game; for (let i = 0; i < 3; i++) { const m = g.boltM[i], q = this.sh?.[i]; m.visible = !!q; if (q) { m.position.set(q[0] / 100, q[1] / 100, q[2] / 100); m.rotation.set(g.time * 9, g.time * 7, 0); } } const F = g.flare; g.flareM.visible = !!F; if (F) { g.flareM.position.set(F.x, F.y, F.z); if (Math.random() < .3) g.puff(F.x, F.y, F.z, 1, [.9, .4, .2], 1, .04, 2); } }
   frame(dt) {
-    const g = this.game, P = g.player, T = this.clock.now(this.back); for (const m of this.mates.values()) this.pose(m, this.last ? m.tr.at(T) : null, dt); this.hud(); this.big(P.hp <= 0 ? this.left ? `Вы упали. Напарник может вас поднять: ${this.left} с` : 'Вы упали' : '');
+    const g = this.game, P = g.player, T = this.clock.now(this.back); for (const m of this.mates.values()) this.pose(m, this.last ? m.tr.at(T) : null, dt); this.hud(); this.big(P.hp <= 0 ? this.left ? `Вы упали. Товарищ может вас поднять: ${this.left} с` : 'Вы упали' : '');
     this.poseT += dt; if (this.poseT < 1 / 15 || this.busy) return; this.poseT %= 1 / 15; const n = Math.round(this.noiseR * 10) / 10; this.noiseR = 0; this.link.send([Math.round(performance.now()), cm(P.x), cm(P.z), mr(P.yaw), Math.round(P.pitch * 1000), (g.w.ads > .5 ? 1 : 0) | (P.light ? 2 : 0) | (P.running ? 4 : 0) | (P.sneaking ? 8 : 0), GUNS.indexOf(g.S.inv.cur || ''), n, this.tq]);
   }
   sleep(v) { this.link.send({ t: 'away', v: v ? 1 : 0 }); }

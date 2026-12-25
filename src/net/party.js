@@ -24,7 +24,7 @@ export class Party {
   drop(id) { const m = this.mates.get(id); if (!m) return; m.av?.dispose(); m.av = null; m.tag.remove(); this.mates.delete(id); this.lk = ''; }
   // Каждый кадр: s — [x, z, yaw, pitch, оружие, прицел] в метрах
   pose(m, s, dt) {
-    const g = this.game, show = !!s && m.on && !m.busy; if (!show) { if (m.av) { m.av.dispose(); m.av = null; } return; } if (!m.av) { m.av = new Avatar(g, m.look); m.av.x = s[0]; m.av.z = s[1]; m.av.yaw = s[2]; } else if (m.look !== m.av.look) m.av.wear(m.look);
+    const g = this.game, show = !!s && m.on && !m.busy; if (!show) { if (m.av) { m.av.dispose(); m.av = null; } return; } if (!m.av) { m.av = new Avatar(g, m.look); m.av.x = s[0]; m.av.z = s[1]; m.av.yaw = s[2]; m.av.down = m.hp > 0 ? 0 : 1; /* уже лежит: падать заново не нужно */ } else if (m.look !== m.av.look) m.av.wear(m.look);
     const q = m.st; q.x = s[0]; q.z = s[1]; q.yaw = s[2]; q.pitch = s[3]; q.gun = GUNS[s[4]] || ''; q.aim = s[5] & 1; q.down = m.hp <= 0; m.av.update(dt, q);
     // Шаги товарища слышны там, где он идёт
     m.foot += m.av.speed * dt * 2.15; if (m.foot > Math.PI) { m.foot = 0; if (!q.down) { const L = g.level; this.quiet(() => g.sound.play(L.inTrain(q.x, 1, q.z) ? q.x < -12.4 ? 'stepT' : 'stepM' : L.zoneAt(q.x, q.z).step || 'step', q, m.av.speed > 3.6 ? 1.1 : .6)); } }
@@ -36,15 +36,19 @@ export class Party {
   clip(id, k, a) { const m = this.mates.get(id), v = m?.av; if (!v) return; if (k === 'shot') { v.fire(a); this.quiet(() => { this.game.sound.play(a, m.st); }); const s = m.st, fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw); this.quiet(() => this.game.puff(s.x + fx * .9, 1.4, s.z + fz * .9, 3, [1, .75, .35], 1.2, .05)); } else CLIP[k]?.(v, a); }
   // Упавший игрок: лежит, может оглядеться
   fallen(dt) { const g = this.game, P = g.player, I = g.input, k = (I.touch ? .0026 : .0021) * g.settings.sens; P.yaw -= I.lx * k; P.pitch = Math.max(-.6, Math.min(1.2, P.pitch - I.ly * k)); I.lx = I.ly = 0; I.pressed.clear(); P.vx = P.vz = P.speed = 0; P.running = false; P.y = lerp(P.y, .42, Math.min(1, dt * 5)); g.dead = Math.min(.24, g.dead + dt); g.w.ads = g.w.rel = g.w.heal = 0; g.aimT = false; g.hold = 0; g.ui.use(null); }
-  // Имена над головами и список товарищей
+  // Имена над головами и список товарищей. Если фигуры на экране стоят друг за другом, подписан ближний; упавший подписан всегда
   hud() {
-    const g = this.game, c = g.camera, W = this.ui.W, H = this.ui.H, key = []; this.avatars.length = 0;
+    const g = this.game, c = g.camera, W = this.ui.W, H = this.ui.H, key = [], T = this.tl ||= [], many = this.mates.size > 3; T.length = this.avatars.length = 0;
     for (const m of this.mates.values()) {
-      const e = m.tag; let on = false; if (m.av) { this.avatars.push(m.av); const y = m.hp > 0 ? 2.02 : .75; _v.set(m.st.x, y, m.st.z); const d = _v.distanceTo(c.position); _v.project(c); on = _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && g.mode === 'play'; if (on) { e.style.transform = `translate(${Math.round((_v.x + 1) * W / 2)}px,${Math.round((1 - _v.y) * H / 2)}px) translate(-50%,-100%)`; const o = d > 30 ? .55 : 1; if (m.o !== o) { m.o = o; e.style.opacity = o; } } }
-      if (m.shown !== on) { m.shown = on; e.classList.toggle('on', on); } const k = Math.ceil(m.hp) + m.name + m.left; if (m.hk !== k) { m.hk = k; e.firstChild.textContent = m.hp > 0 ? m.name : `${m.name}: нужна помощь`; e.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, m.hp) / 100})`; e.classList.toggle('low', m.hp <= 35); }
-      key.push([m.name, !m.on ? 'нет связи' : m.busy ? 'загрузка' : m.away ? 'игра свёрнута' : m.hp <= 0 ? `лежит, ${Math.ceil(m.left)} с` : Math.ceil(m.hp), m.on && m.hp > 35 && !m.away ? '' : 'low', m.id]);
+      m.vis = false; if (m.av) { this.avatars.push(m.av); _v.set(m.st.x, m.hp > 0 ? 2.02 : .75, m.st.z); m.d = _v.distanceTo(c.position); _v.project(c); if (_v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && g.mode === 'play') { m.vis = true; m.px = Math.round((_v.x + 1) * W / 2); m.py = Math.round((1 - _v.y) * H / 2); T.push(m); } }
+      const low = m.hp <= 35 || !m.on || m.away ? 'low' : ''; key.push([m.name, !m.on ? 'нет связи' : m.busy ? 'загрузка' : m.away ? many ? 'свёрнут' : 'игра свёрнута' : m.hp <= 0 ? many ? `лежит ${Math.ceil(m.left)}` : `лежит, ${Math.ceil(m.left)} с` : many && m.hp > 99 ? '' : Math.ceil(m.hp), low, m.id]);
     }
-    const k = key.join('|'); if (k !== this.lk) { this.lk = k; this.list.textContent = ''; for (const [a, b, q, id] of key) { const li = document.createElement('li'), n = document.createElement('b'); n.textContent = a; li.className = q; li.dataset.who = id; li.append(n, document.createTextNode(' ' + b)); this.list.append(li); } }
+    if (T.length > 1) { T.sort((a, b) => (a.hp > 0) - (b.hp > 0) || a.d - b.d); for (let i = 1; i < T.length; i++) for (let j = 0; j < i; j++) if (T[i].hp > 0 && T[j].vis && Math.abs(T[i].px - T[j].px) < 58 && Math.abs(T[i].py - T[j].py) < 20) { T[i].vis = false; break; } }
+    for (const m of this.mates.values()) {
+      const e = m.tag; if (m.vis) { if (m.tx !== m.px || m.ty !== m.py) { m.tx = m.px; m.ty = m.py; e.style.transform = `translate(${m.px}px,${m.py}px) translate(-50%,-100%)`; } const o = m.d > 30 ? .55 : 1; if (m.o !== o) { m.o = o; e.style.opacity = o; } }
+      if (m.shown !== m.vis) { m.shown = m.vis; e.classList.toggle('on', m.vis); } const k = Math.ceil(m.hp) + m.name; if (m.hk !== k) { m.hk = k; e.firstChild.textContent = m.hp > 0 ? m.name : `${m.name}: нужна помощь`; e.lastChild.firstChild.style.transform = `scaleX(${Math.max(0, m.hp) / 100})`; e.classList.toggle('low', m.hp <= 35); e.classList.toggle('full', m.hp > 99); }
+    }
+    const k = key.join('|'); if (k !== this.lk) { this.lk = k; this.list.className = many ? 'many' : ''; this.list.textContent = ''; for (const [a, b, q, id] of key) { const li = document.createElement('li'), n = document.createElement('b'), s = document.createElement('span'); n.textContent = a; s.textContent = b; li.className = q; li.dataset.who = id; li.append(n, ' ', s); this.list.append(li); } }
   }
   // Крупная подпись по центру: вы упали, поезд ждёт
   big(t) { t ||= ''; if (t !== this.msgK) { this.msgK = t; const e = $('#coMsg'); e.textContent = t; e.classList.toggle('on', !!t); } }

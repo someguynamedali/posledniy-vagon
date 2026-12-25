@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Rig } from '../rig.js';
 import { makeMaterial, dropMaterial } from '../gfx.js';
 import { playerType } from '../bodies.js';
+import { Q } from '../quality.js';
 
 const V3 = THREE.Vector3, sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, lerp = (a, b, k) => a + (b - a) * k, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // Точки хвата в координатах оружия: запястья правой и левой руки. Фигура смотрит вдоль +z, поэтому её правая рука — aL (x < 0), левая — aR
@@ -32,7 +33,7 @@ export class Avatar {
     const g = this.game, r = this.rig, dx = s.x - this.x, dz = s.z - this.z, mv = Math.sqrt(dx * dx + dz * dz); if (mv > 3) this.speed = 0; else this.speed = lerp(this.speed, mv / Math.max(dt, .001), Math.min(1, dt * 10)); this.x = s.x; this.z = s.z; this.pitch = s.pitch;
     // Ноги поворачиваются вслед за взглядом: стоя — с запасом, на ходу — сразу
     const a = wrap(s.yaw - this.yaw), idle = this.speed < .4; if (Math.abs(a) > (idle ? .7 : 0) || this.turning) { this.turning = idle && Math.abs(a) > .05; this.yaw += a * Math.min(1, dt * (idle ? 7 : 12)); } this.twist = wrap(s.yaw - this.yaw);
-    if (this.gun !== s.gun) { this.gun = s.gun; this.sw = 0; const m = this.mesh; if (s.gun) m.geometry = g.arms.held(s.gun); } this.sw = Math.min(1, this.sw + dt * 3.2);
+    if (this.gun !== s.gun) { this.gun = s.gun; this.sw = 0; if (s.gun) { this.g0 = g.arms.held(s.gun); this.g1 = g.arms.far(s.gun); } } this.sw = Math.min(1, this.sw + dt * 3.2);
     this.upT = Math.max(0, (this.upT || 0) - dt); this.up = lerp(this.up, s.aim ? 1 : this.upT > 0 ? .75 : 0, Math.min(1, dt * 9)); this.kick = Math.max(0, this.kick - dt * 6); this.rel = Math.max(0, this.rel - dt); this.hit = Math.max(0, this.hit - dt); this.med = Math.max(0, this.med - dt); this.isDown = s.down; this.down = Math.max(0, Math.min(1, this.down + (s.down ? dt / .75 : -dt / .9)));
     // Шаг назад или вбок: фаза идёт в обратную сторону
     const back = mv > .001 && dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw) < -.3 * mv; r.advance((back ? -1 : 1) * Math.min(mv, .4), this.speed); this.put(); r.root.position.x += s.ox || 0;
@@ -61,7 +62,7 @@ export class Avatar {
     const u0 = _a.set(0, -l1 - l2 * Math.cos(b), l2 * Math.sin(b)).normalize(), e0 = _b.set(0, -1, 0).addScaledVector(u0, u0.y).normalize(); basis(_m, u0, e0); _m.transpose(); const e1 = _b.set(s * out, -1, -.15); e1.addScaledVector(o, -e1.dot(o)).normalize(); basis(_n, o, e1); _n.multiply(_m); A.quaternion.setFromRotationMatrix(_n); F.rotation.set(-b, 0, 0); _p.copy(A.quaternion).multiply(F.quaternion).invert(); H.quaternion.copy(_p).multiply(_g).multiply(q); if (free) H.quaternion.slerp(FREE, free);
   }
   // Оружие рисуется вместе с фигурой, только когда она в кадре
-  arm(d) { const m = this.mesh; m.visible = !!this.show && d < 40; if (m.visible) { m.matrixWorld.multiplyMatrices(this.rig.chest.matrixWorld, this.gm); m.matrixWorldNeedsUpdate = false; } }
+  arm(d) { const m = this.mesh; m.visible = !!this.show && !!this.gm && d < 40; if (m.visible) { m.geometry = d < (Q.simple ? 2.6 : Q.body[0]) ? this.g0 : this.g1; m.matrixWorld.multiplyMatrices(this.rig.chest.matrixWorld, this.gm); m.matrixWorldNeedsUpdate = false; } }
   hide() { this.mesh.visible = false; }
   dispose() { this.rig.dispose(); this.mesh.removeFromParent(); dropMaterial(this.mat); }
 }
