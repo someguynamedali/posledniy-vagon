@@ -1,0 +1,15 @@
+# Сервер комнат на Render. Секретов нет.
+services:
+  - type: web
+    name: posledniy-vagon
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: TRUST_PROXY
+        value: "1"
+      - key: NODE_VERSION
+        value: "22"

@@ -1,0 +1,23 @@
+import c1 from './ch1.js';
+import c2 from './ch2.js';
+import c3 from './ch3.js';
+import c4 from './ch4.js';
+import c5 from './ch5.js';
+import c6 from './ch6.js';
+import c7 from './ch7.js';
+import kollektor from './kollektor.js';
+import shtolnya from './shtolnya.js';
+import port from './port.js';
+import holod from './holod.js';
+import pole from './pole.js';
+import arhiv from './arhiv.js';
+import most from './most.js';
+import voshod from './voshod.js';
+import yarus from './yarus.js';
+import kolco from './kolco.js';
+import halt from './halt.js';
+import depo from './depo.js';
+import uchastok from './uchastok.js';
+import ceh from './ceh.js';
+// Двузначные номера — локации внутри глав: загружаются отдельно, предыдущая выгружается
+export const CH = { 1: c1, 2: c2, 3: c3, 4: c4, 5: c5, 6: c6, 7: c7, 11: depo, 21: uchastok, 22: ceh, 31: kollektor, 32: shtolnya, 41: port, 42: holod, 51: pole, 52: arhiv, 61: most, 62: voshod, 71: yarus, 72: kolco, 45: halt };

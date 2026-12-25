@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Последний вагон</title>
+<meta name="claude:search" content="3D-шутер от первого лица с хоррором и выживанием на русском языке. Семь глав: депо, пустая платформа, тоннель, грузовой терминал, станция связи, последний перегон и «Маяк». Бесконечный режим «Вечный рейс» с новыми станциями, вагонами и пассажирами. Поезд-база, мастерская, несколько финалов. Сенсорное управление, клавиатура и мышь. First-person horror shooter, survival, train base.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0a1013">
+<style>/*CSS*/</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="grade"></div><div id="lowhp"></div><div id="hurt"></div>
+
+<div id="hud">
+  <div id="left"><ul id="tasks"></ul><ul id="mates"></ul><div id="fps" hidden></div></div>
+  <div id="tags"></div><div id="coMsg"></div>
+  <div id="threat"></div>
+  <div id="gauge"><span></span><div><i></i></div></div>
+  <div id="marker"><i></i><span></span></div>
+  <div id="cross" class="dot"><i></i><i></i><i></i><i></i></div><div id="mark"></div><div id="dir"><i></i></div>
+  <div id="use"><kbd id="useK">E</kbd><span id="useT"></span><i id="useBar"></i></div>
+  <div id="toasts"></div><div id="hint"></div>
+  <div id="sub"><b></b><span></span></div>
+  <div id="hp"><span id="hpN">100</span><div><i id="hpBar"></i></div><em>Аптечки <b id="med">0</b><kbd>H</kbd></em></div>
+  <div id="ammo" hidden><b id="mag">8</b><span id="res">0</span><em id="wname">Пистолет</em></div>
+  <div id="train" hidden><span></span><span></span><span></span></div><div id="place"></div>
+</div>
+
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="bUse" class="btn use" data-act="use"><svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11V4a1.5 1.5 0 0 1 3 0v7V5.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 7-6 7c-3 0-4.5-1.5-6-4.5L3.5 13.5c-.6-1.4 1.2-2.3 2.2-1.2L8 15"/></svg><span>Действие</span></div>
+  <div class="btn fire" data-act="fire"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></div>
+  <div class="btn aim" data-act="aim"><svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="1.5"/></svg></div>
+  <div class="btn reload" data-act="reload"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.2-5.1M17 2v5h-5"/></svg></div>
+  <div class="btn melee" data-act="melee"><svg viewBox="0 0 24 24"><path d="M5 9h10a4 4 0 0 1 4 4v2a5 5 0 0 1-5 5H9a4 4 0 0 1-4-4zM8 9v4M11.5 9v4M15 9v4"/></svg></div>
+  <div class="btn swap" data-act="swap"><svg viewBox="0 0 24 24"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg></div>
+  <div class="btn med" data-act="med"><svg viewBox="0 0 24 24"><path d="M9 4h6v5h5v6h-5v5H9v-5H4V9h5z"/></svg><b id="medN">0</b></div>
+  <div class="btn light" data-act="light"><svg viewBox="0 0 24 24"><path d="M4 9h7l5-3v12l-5-3H4zM19 9l2-1M19 12h3M19 15l2 1"/></svg></div>
+  <div class="btn throw" data-act="throw" hidden><svg viewBox="0 0 24 24"><path d="M4 18C5 9 12 5 19 9M19 9l-1-5M19 9l-5 1"/><circle cx="4.500" cy="19" r="1.500"/></svg></div>
+  <div class="btn flare" data-act="flare" hidden><svg viewBox="0 0 24 24"><path d="M12 9v11M12 2v3M5 5l2 2M19 5l-2 2M3 11h3M18 11h3"/></svg><b id="flN">0</b></div>
+</div>
+<button id="coGo" hidden>Готов ехать</button>
+<button id="bPause" aria-label="Пауза"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+
+<div id="note"><article class="scroll"><h2 id="noteT"></h2><p id="noteB"></p><button id="noteOk">Закрыть</button></article></div>
+
+<div id="panel"><article class="scroll"><h2 id="panT"></h2><p id="panB"></p><div id="panL"></div></article></div>
+
+<section class="screen" id="card"><p id="cardN"></p><h2 id="cardT"></h2><div class="track"><i id="cardBar"></i></div><p id="cardS" class="small"></p></section>
+<section class="screen dim scroll" id="chapters"><div class="col wide"><h2>Главы</h2><p class="text">Глава начнётся с поездки к станции. Если вы ещё не дошли до неё, поезд получит обычное для этого места снаряжение. Текущее сохранение заменится.</p><nav id="chList"></nav><nav><button id="chBack" class="main">Назад</button></nav></div></section>
+<section class="screen on" id="load"><h1>Последний<br>вагон</h1><p id="loadT">Готовим состав к отправлению</p><div class="track"><i id="bar"></i></div></section>
+<section class="screen" id="menu"><div class="col"><h1>Последний<br>вагон</h1><p class="lead">Семь станций до «Маяка»</p>
+  <nav><button id="cont" class="main" hidden>Продолжить кампанию</button><button id="new" class="main">Кампания</button><button id="endless" class="main">Вечный рейс</button><button id="coop" class="main">Играть вместе</button><button id="chap">Главы</button><button id="lookB">Внешность</button><button id="set1">Настройки</button><button id="ctl1">Управление</button></nav>
+  <p class="small">Лучше в наушниках.<span id="storeWarn" hidden> Браузер запретил сохранение: прогресс держится, пока открыта страница.</span></p></div></section>
+<section class="screen dim" id="pause"><div class="col"><h2>Пауза</h2><p class="small" id="playT"></p><ul id="pauseNet" class="crew" hidden></ul><nav><button id="resume" class="main">Продолжить</button><button id="restart">С контрольной точки</button><button id="set2">Настройки</button><button id="ctl2">Управление</button><button id="toMenu1">Выйти в меню</button></nav></div></section>
+<section class="screen dim blood" id="dead"><div class="col"><h2>Поезд уйдёт без вас</h2><p class="lead">Голос в помехах: «Нет. Было не так. Попробуй ещё раз».</p><nav><button id="retry" class="main">Повторить с контрольной точки</button><button id="toMenu2">В меню</button></nav></div></section>
+<section class="screen dim scroll" id="run"><div class="col wide"><h2>Вечный рейс</h2><p class="text">Конечной станции нет: проезжайте как можно дальше. На остановках ищите топливо и детали, помогайте людям, собирайте вагоны, а следующую станцию выбирайте на карте в кабине. Станции каждый раз новые. Сюжетная кампания хранится отдельно.</p><dl class="stats" id="runBest"></dl><nav><button id="runGo" class="main" hidden>Продолжить рейс</button><button id="runNew">Новый рейс</button><button id="runBack">Назад</button></nav></div></section>
+<section class="screen" id="look"><div id="lookPic"></div><div class="lookR scroll"><h2>Внешность</h2><label class="nm">Имя<input id="lookName" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label><div id="lookRows"></div><h3>Посмотреть в движении</h3><div id="lookActs"></div><nav><button id="lookOk" class="main">Готово</button><button id="lookRnd">Случайно</button></nav></div></section>
+<section class="screen dim scroll" id="co"><div class="col wide"><h2>Играть вместе</h2><p class="text">Общий «Вечный рейс» на двоих: один поезд, общие детали и топливо, у каждого своё здоровье и оружие. Рейс хранится на телефоне хозяина отдельно от одиночного.</p><label class="nm">Имя<input id="coName" type="text" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Машинист"></label><nav><button id="coNet" class="main" hidden>Создать онлайн</button><button id="coMake" class="main">Создать по Wi-Fi</button><button id="coJoin" class="main">Подключиться</button><button id="coLook">Внешность</button><button id="coBack">Назад</button></nav><p class="small" id="coNote"></p></div></section>
+<section class="screen dim scroll" id="room"><div class="col wide"><h2>Комната</h2><div class="rm"><canvas id="rmQr" hidden></canvas><div><p class="at" id="rmAt"></p><p class="small" id="rmHow"></p><ul id="rmList" class="crew"></ul><p class="small" id="rmWait"></p></div></div><nav><button id="rmReady" class="main" hidden>Готов</button><button id="rmCont" class="main" hidden>Продолжить</button><button id="rmNew" class="main" hidden>Новый рейс</button><button id="rmShare" hidden>Отправить ссылку</button><button id="rmOut">Выйти из комнаты</button></nav></div></section>
+<section class="screen dim scroll" id="join"><div class="col wide"><h2>Подключиться</h2><p class="small" id="jnNote"></p><nav id="jnList"></nav><label class="nm"><span id="jnT">Адрес</span><input id="jnAt" type="text" inputmode="url" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="192.168.1.5:41041"></label><p class="err" id="jnErr" role="status"></p><nav><button id="jnGo" class="main">Подключиться</button><button id="jnBack">Назад</button></nav></div></section>
+<section class="screen dim" id="lost"><div class="col wide"><h2 id="lsT"></h2><p class="text" id="lsB"></p><nav><button id="lsAgain" class="main" hidden>Попробовать ещё раз</button><button id="lsOut">В меню</button></nav></div></section>
+<section class="screen dim blood" id="deadRun"><div class="col wide"><h2>Рейс прерван</h2><p class="lead" id="deadT"></p><dl class="stats" id="deadS"></dl><nav><button id="retryR" class="main">Загрузить контрольную точку</button><button id="againR">Начать новый рейс</button><button id="toMenu4">В меню</button></nav></div></section>
+<section class="screen dim scroll" id="settings"><div class="col wide"><h2>Настройки</h2><div class="set">
+  <label>Громкость<input type="range" min="0" max="1" step=".05" data-set="vol"></label>
+  <label>Чувствительность<input type="range" min=".3" max="2.5" step=".05" data-set="sens"></label>
+  <label>Яркость<input type="range" min=".7" max="2.2" step=".05" data-set="gain"></label>
+  <label>Размер кнопок<input type="range" min=".75" max="1.35" step=".05" data-set="bs"></label>
+  <label>Качество графики<select data-set="q"><option value="auto">Авто</option><option value="vlow">Очень низкое</option><option value="low">Низкое</option><option value="med">Среднее</option><option value="high">Высокое</option></select></label>
+  <label>Подстраивать разрешение<input type="checkbox" data-set="res"></label>
+  <label>Предел кадров<select data-set="cap"><option value="auto">Авто</option><option value="30">30 в секунду</option><option value="60">60 в секунду</option></select></label>
+  <p id="qNote" class="small"></p>
+  <label>Помощь в прицеливании<input type="checkbox" data-set="assist"></label>
+  <label>Метка цели<input type="checkbox" data-set="marker"></label>
+  <label>Вибрация<input type="checkbox" data-set="vib"></label>
+  <label>Покачивание камеры<input type="checkbox" data-set="bob"></label>
+  <label>Тряска камеры<input type="checkbox" data-set="shake"></label>
+  <label>Счётчик FPS и времени кадра<input type="checkbox" data-set="fps"></label></div><nav><button id="setBack" class="main">Готово</button></nav></div></section>
+<section class="screen dim scroll" id="controls"><div class="col wide"><h2>Управление</h2><div class="two">
+  <div><h3>Телефон</h3><dl><div><dt>Левая половина</dt><dd>стик: идти, до упора — бежать, чуть-чуть — красться</dd></div><div><dt>Правая половина</dt><dd>обзор</dd></div><div><dt>Большая кнопка</dt><dd>огонь; не отпуская, можно вести прицел</dd></div><div><dt>Действие</dt><dd>появляется рядом с предметами; иногда нужно удерживать</dd></div><div><dt>Кулак</dt><dd>удар, отталкивает врага</dd></div><div><dt>Дуга, искра</dt><dd>бросить болт или сигнальный патрон, чтобы отвлечь врага</dd></div></dl></div>
+  <div><h3>Компьютер</h3><dl><div><dt>W A S D</dt><dd>движение</dd></div><div><dt>Shift / C</dt><dd>бег / красться</dd></div><div><dt>Мышь</dt><dd>обзор, левая — огонь, правая — прицел</dd></div><div><dt>E</dt><dd>действие, иногда удерживать</dd></div><div><dt>R, V</dt><dd>перезарядка, удар</dd></div><div><dt>1, 2, Q</dt><dd>смена оружия</dd></div><div><dt>H, F</dt><dd>аптечка, фонарь</dd></div><div><dt>G, T</dt><dd>бросить болт, сигнальный патрон</dd></div><div><dt>Esc или P</dt><dd>пауза</dd></div></dl></div></div><nav><button id="ctlBack" class="main">Готово</button></nav></div></section>
+<section class="screen dim scroll" id="end"><div class="col wide"><p class="lead">Конец пути</p><h2 id="endT"></h2><p class="text" id="endB"></p><dl id="stats"></dl><nav><button id="toMenu3" class="main">В меню</button></nav></div></section>
+<div id="rotate"><svg viewBox="0 0 64 64"><rect x="20" y="6" width="24" height="44" rx="4"/><path d="M10 40a24 24 0 0 0 14 17M10 40l-4 7M10 40l7 4"/></svg><p>Поверните телефон горизонтально</p></div>
+<section id="fail"><h2 id="failT"></h2><p id="failD"></p><button onclick="location.reload()">Перезапустить</button></section>
+<noscript><section id="fail" style="display:flex"><h2>Нужен JavaScript</h2><p>Включите JavaScript в настройках браузера и откройте игру снова.</p></section></noscript>
+<script>
+window.__fail=function(t,d){document.getElementById('failT').textContent=t;document.getElementById('failD').textContent=d||'';document.getElementById('fail').style.display='flex';try{document.exitPointerLock&&document.exitPointerLock()}catch(e){}};
+window.addEventListener('error',function(e){if(!window.__ready)window.__fail('Не удалось запустить игру',(e.message||'')+' Обновите браузер Chrome и попробуйте снова.')});
+</script>
+<script>Object.hasOwn=Object.hasOwn||function(o,k){return Object.prototype.hasOwnProperty.call(o,k)};if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{value:function(i){return this[i<0?this.length+i:i]},configurable:true,writable:true});if(!window.FinalizationRegistry)window.FinalizationRegistry=function(){this.register=this.unregister=function(){}};if(!window.WeakRef)window.WeakRef=function(o){this.deref=function(){return o}};/*JS*/</script>
+</body>
+</html>
