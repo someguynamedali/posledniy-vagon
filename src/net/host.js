@@ -84,7 +84,7 @@ export class Host extends Party {
     const M = this.saved[token], fresh = !c; if (fresh) { while (this.all.length > 9) this.forget(this.peers().filter(q => !q.on).sort((a, b) => a.offT - b.offT)[0]); let k = 1; while (this.all.some(q => q.k === k)) k++; c = { k, u: ++this.uid, token, inv: copy(M?.inv || kit()), pf: { ...M?.pf }, left: 0, P: this.body(M), w: { cd: 0, rel: 0, kick: 0, sw: 1, ads: 0, melee: 0, heal: 0 }, reading: false, dead: 0, dmgDir: null, throwCd: 0, boxCd: 0, hold: 0, useL: null, useT: 0, hurtT: 0, onNote: null, shake: 0, seq: 0, tq: 0 }; c.player = c.P; c.ui = new PeerUI(this, c); this.all.push(c); }
     if (!this.stay(c, fresh ? M?.x == null : !c.on && c.at !== this.game.ch?.key)) Object.assign(c.P, this.spot(c));
     c.id = id; this.by[id] = c; c.on = true; c.gone = 0; c.mic = 'off'; c.rtt = 0; c.away = false; c.busy = this.playing; c.ready = false; c.touch = !!o.touch; c.en = num(o.en, 2, 9); c.input = { touch: c.touch, reset() { }, lock() { }, unlock() { }, pressed: new Set(), keys: new Set() }; c.look = String(o.look || '').slice(0, 24); let n = String(o.name || '').slice(0, 14) || 'Игрок'; if (this.all.some(q => q !== c && q.name === n)) n = n.slice(0, 12) + ' ' + (c.k + 1); c.name = n; c.clock = new Clock(); c.tr = new Track([2, 3]); const m = this.mate(c.k); m.name = n; m.look = c.look; m.hk = '';
-    this.link.name(id, c.k); this.to(c, { t: 'ok', k: c.k, max: this.max, c: this.link.code ? this.link.code + (this.link.tag || '') : '' }); { const L = this.app.chat.L.filter(m => m.k !== undefined).slice(-20); if (L.length) this.to(c, { t: 'chats', L: L.map(m => ({ k: m.k, n: m.own ? this.host.name : m.n, x: m.x })) }); } this.room(); if (this.playing) { this.ui.toast(fresh && !M ? `${n} входит в игру` : `${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); else c.wait = 1; }
+    this.link.name(id, c.k); this.to(c, { t: 'ok', k: c.k, max: this.max, c: this.link.code ? this.link.code + (this.link.tag || '') : '' }); { const L = this.app.chat.L.filter(m => m.k !== undefined).slice(-40); if (L.length) this.to(c, { t: 'chats', L: L.map(m => ({ k: m.k, n: m.own ? this.host.name : m.n, x: m.x })) }); } this.room(); if (this.playing) { this.ui.toast(fresh && !M ? `${n} входит в игру` : `${n} возвращается в игру`); if (this.live) this.go(c, this.now(c)); else c.wait = 1; }
   }
   // Можно ли оставить игрока там, где он был: та же станция, не в стене, не в уехавшем поезде и рядом никто не поджидает
   stay(c, lost) { if (lost) return false; if (!this.live) return true; const g = this.game, P = c.P, N = g.nav, k = N.cell(P.x, P.z); return k >= 0 && !!N.free[k] && (!g.ride || g.level.inTrain(P.x, 1, P.z)) && !g.enemies.some(e => e.alive && hyp(e.x - P.x, e.z - P.z) < 5); }
@@ -160,7 +160,7 @@ export class Host extends Party {
     }
     if (!this.playing || !this.live || c.busy || this.frozen) return; const g = this.game;
     switch (o.t) {
-      case 'op': c.seq = o.s; c.dirty = 1; if (c.P.hp > 0) this.op(c, o); return;
+      case 'op': c.seq = o.s; c.dirty = 1; if (c.P.hp > 0) this.did(c, o); return;
       case 'use': if (c.P.hp <= 0) return; this.act(c, () => { const u = g.findUse(true), v = u && u.label === o.l ? u : g.useL?.find(q => q.label === o.l && hyp(q.pos.x - c.P.x, q.pos.z - c.P.z) < (q.r || 1.9) + .6); g.useL = null; if (v && !v.off) v.act(); }); c.dirty = 1; c.pk = null; c.ui.flush(); return;
       case 'btn': this.act(c, () => c.ui.press(o.id, o.i)); c.dirty = 1; c.ui.flush(); return; case 'close': this.act(c, () => c.ui.close?.()); c.dirty = 1; c.ui.flush(); return; case 'noted': this.act(c, () => c.ui.noteDone?.()); c.ui.flush(); return;
     }
@@ -168,12 +168,12 @@ export class Host extends Party {
   // Положение гостя: [время, x, z, yaw, pitch, признаки, оружие, шум, номер перемещения]
   pose1(c, a) { if (c.busy || a[8] !== c.tq) return; const P = c.P, t = num(a[0], 0, 1e12), x = num(a[1], -3e4, 3e4) / 100, z = num(a[2], -3e4, 3e4) / 100, f = a[5] | 0, dt = Math.max(.02, (t - (c.pt || 0)) / 1000); c.clock.hear(t); P.speed = P.speed * .5 + Math.min(6, hyp(x - P.x, z - P.z) / dt) * .5; c.pt = t; if (P.hp > 0) { P.x = x; P.z = z; } P.yaw = num(a[3], -9000, 9000) / 1000; P.pitch = num(a[4], -2000, 2000) / 1000; P.y = 1.62; P.light = !!(f & 2); P.running = !!(f & 4); P.sneaking = !!(f & 8); P.vx = P.vz = 0; c.tr.push(t, [P.x, P.z, P.yaw, P.pitch, a[6] | 0, f & 1]); if (a[7] > 0 && this.live) { this.as(c, () => this.game.noise(P.x, P.z, num(a[7], 0, 40))); } }
   // Действия с оружием. Гость показывает их сразу, но патроны, попадания и урон подтверждает хозяин
-  op(c, o) {
+  did(c, o) {
     const g = this.game, i = c.inv, P = c.P; switch (o.k) {
       case 'shot': { const k = o.w, W = WPN[k]; if (!W || !i[k] || i[k].mag < 1) return; i[k].mag--; this.clips.push([c.k, 'shot', k]); this.clip(c.k, 'shot', k); this.act(c, () => { g.S.st.shots++; let any = false; for (const h of (Array.isArray(o.h) ? o.h.slice(0, 8) : [])) { const e = this.en.get(h[0]); if (!e?.alive) continue; any = true; e.damage(num(h[1], 0, W.dmg * W.pel * W.head * 2.1), num(h[2], -1, 1), num(h[3], -1, 1), !!h[4]); } if (any) g.S.st.hits++; g.noise(P.x, P.z, W.noise); }); return; }
       case 'rel': { const k = o.w; if (!i[k]) return; const n = Math.max(0, Math.min(o.n | 0, i.res[k], g.magOf(k) - i[k].mag)); i[k].mag += n; i.res[k] -= n; return; }
       case 'sw': if (i.slots.includes(o.w) && i[o.w]) i.cur = o.w; return;
-      case 'heal': if (i.med > 0) { i.med--; P.hp = Math.min(100, P.hp + (g.ch.healer?.(g) ? 80 : 55)); } return;
+      case 'heal': if (i.med > 0) { i.med--; P.hp = Math.min(100, P.hp + g.cure()); } return;
       case 'hit': this.act(c, () => g.bash()); return;
       case 'bag': if (['equip', 'drop', 'put', 'get', 'give'].includes(o.w)) this.act(c, () => g.bag.do(o.w, { k: String(o.i), w1: o.w1 === 'g' ? 'g' : '', n: num(o.n, 0, 9999), s: o.s1 | 0, to: o.to | 0 })); return;
       case 'throw': { const f = o.w === 'flare'; if (f ? !i.flares || g.flare : !i.bolts || c.throwCd > 0) return; if (f) i.flares--; else c.throwCd = 1.4; const v = o.v || []; g.shots.push({ kind: f ? 'flare' : 'bolt', x: P.x, y: 1.5, z: P.z, vx: num(v[0], -20, 20), vy: num(v[1], -20, 20), vz: num(v[2], -20, 20), t: 0, n: 0 }); g.sound.play(f ? 'flare' : 'swing', P); return; }

@@ -1,6 +1,6 @@
 // Игра: игрок, оружие, взаимодействия, сюжет эпизода, сохранения.
 import * as THREE from 'three';
-import { Weapons } from './weapons.js';
+import { Weapons, Scope } from './weapons.js';
 import { MAT as M, G, dynGeo, makeMaterial, dropMaterial, uH } from './gfx.js';
 import { Nav, raycast, behind } from './level.js';
 import { Enemy, Rig, Clinger, Npc, CLING, NAMES, SEATS } from './enemies.js';
@@ -21,7 +21,7 @@ export const WPN = {
 };
 // Подписи вещей
 const NAME = { ammo: d => `Патроны для пистолета (${d.q})`, shells: d => `Патроны для дробовика (${d.q})`, smga: d => `Патроны для ПП (${d.q})`, rifa: d => `Патроны для винтовки (${d.q})`, med: (d, g) => g.S.inv.med >= g.medMax() ? 'Аптечки: больше не унести' : 'Взять аптечку', rare: d => `Редкая деталь${d.q > 1 ? ` (${d.q})` : ''}`, part: d => `Детали (${d.q || 1})`, can: () => 'Взять канистру', flares: d => `Сигнальные патроны (${d.q || 2})` };
-const SIGHT = { shotgun: -.096, smg: -.088, rifle: -.088 }; // высота прицельной линии
+const SIGHT = { shotgun: -.096, smg: -.088, rifle: -.082 }; // высота прицельной линии
 const AMMO = { ammo: ['pistol', 'пистолет'], shells: ['shotgun', 'дробовик'], smga: ['smg', 'пистолет-пулемёт'], rifa: ['rifle', 'винтовка'] };
 const SAVE = 'last-wagon-save-1', RUN = 'last-wagon-run-1', BEST = 'last-wagon-run-best', COOP = 'last-wagon-coop-1', V3 = THREE.Vector3, _w = new V3(), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
 // Доля сглаживания за dt: r — скорость, настроенная при 60 кадрах в секунду. При любой другой частоте движение то же самое
@@ -62,7 +62,7 @@ export class Game {
     for (let i = 0; i < n; i++) { if (i < L.length * 3) bodyPart(L[i / 3 | 0], i % 3); else this.itemGeo(T[i - L.length * 3]); if (pace.due()) { await cb?.(i / n); if (pace.due()) await pace.rest(); } } this.goods();
   }
   goods() { this.bag.lay(); }
-  meshes() { const L = [...this.cast(this.ch).flatMap(bodyGeo), ...this.stage.meshes()]; this.view.traverse(o => { if (o.isMesh) L.push(o.geometry); }); return L; }
+  meshes() { const L = [...this.cast(this.ch).flatMap(bodyGeo), ...this.stage.meshes()]; for (const q of [this.view, this.scope.g]) q.traverse(o => { if (o.isMesh) L.push(o.geometry); }); return L; }
   flush() { store.flush(); }
   setLevel(level, ch) {
     this.ch?.leave?.(this); bodies.live = false; this.sound.hush();
@@ -97,7 +97,7 @@ export class Game {
   }
   buildWeapons() {
     const V = this.view = new THREE.Group(); V.scale.setScalar(.4); this.camera.add(V); this.vflash = { value: 0 }; this.vkey = { value: new V3(.3, .85, .4).normalize() }; this.probe.value.dir = this.vkey.value; const mat = makeMaterial({ gun: true, dynamic: { probe: this.probe, flash: this.vflash, key: this.vkey } });
-    this.arms = new Weapons(V, mat);
+    this.arms = new Weapons(V, mat); this.scope = new Scope(this.camera);
     this.vm = this.arms.vm; this.muz = new THREE.Mesh(new THREE.PlaneGeometry(.42, .42), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, vertexShader: `out vec2 u; void main(){ u=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`, fragmentShader: `precision mediump float; in vec2 u; out vec4 o; void main(){ float r=length(u), a=atan(u.y,u.x); float s=.55+.45*pow(abs(cos(a*2.5)),3.); float k=max(0.,1.-r/s); float c=max(0.,1.-r*2.6); o=vec4(vec3(1.,.55,.18)*k*k*1.3+vec3(1.,.9,.65)*c,1.); }` })); this.muz.renderOrder = 7; this.muz.visible = false; V.traverse(o => { if (o.isGroup) o.renderOrder = -1; }); /* оружие рисуется первым: всё, что за ним, видеочип уже не закрашивает */ const mg = new THREE.Group(); mg.add(this.muz); V.add(mg);
     this.w = { cd: 0, rel: 0, relN: 0, kick: 0, sw: 1, ads: 0, melee: 0, heal: 0, swayX: 0, swayY: 0, dry: 0 };
   }
@@ -308,7 +308,7 @@ export class Game {
   // Триггеры по местоположению
   // ---------- Оружие ----------
   setView() { if (this.net?.remote) return; const c = this.S.inv.cur; for (const k in this.vm) this.vm[k].visible = c ? k === c : k === 'lamp' && !!this.S.f.lamp; }
-  switchWeapon(to) { const i = this.S.inv; to ||= i.slots.find(k => k !== i.cur); if (!to || !i[to] || i.cur === to) return; i.cur = to; this.net?.op?.('sw', to); this.w.rel = 0; this.w.sw = 0; this.w.cd = .3; this.setView(); this.sound.play('mag'); this.ui.inv(this); }
+  switchWeapon(to) { const i = this.S.inv; to ||= i.slots.find(k => k !== i.cur); if (!to || !i[to] || i.cur === to) return; i.cur = to; if (this.net?.client) this.net.op('sw', to); this.w.rel = 0; this.w.sw = 0; this.w.cd = .3; this.setView(); this.sound.play('mag'); this.ui.inv(this); }
   reload() { const i = this.S.inv, w = i.cur; if (!w || this.w.rel > 0 || this.w.heal > 0 || i[w].mag >= this.magOf(w)) return; if (!i.res[w]) { this.ui.toast('Нет запасных патронов'); return; } this.w.rel = this.relT = WPN[w].rel * (this.S.G.up.reload ? .68 : 1); this.w.relF = 0; this.w.dryR = i[w].mag === 0; this.net?.anim('rel', this.relT); this.sound.play(w === 'pistol' ? 'mag' : 'mag'); }
   shoot() {
     const i = this.S.inv, k = i.cur, P = this.player, st = this.w; if (!k || st.cd > 0 || st.sw < .8 || st.melee > 0 || st.heal > 0) return; const W = WPN[k], g = i[k];
@@ -329,6 +329,7 @@ export class Game {
   updateShots(dt) { this.throwCd -= dt; if (this.shots.length) this.shots = this.shots.filter(q => { q.t += dt; q.vy -= 11 * dt; const dx = q.vx * dt, dy = q.vy * dt, dz = q.vz * dt, h = raycast(this.level.cols, q.x, q.y, q.z, dx, dy, dz); let hit = !!h; if (h) { q.x += dx * h.t * .9; q.z += dz * h.t * .9; q.y += dy * h.t * .9; q.vx *= -.25; q.vz *= -.25; } else { q.x += dx; q.y += dy; q.z += dz; } if (q.y < .04) { q.y = .04; q.vy = Math.abs(q.vy) * .3; q.vx *= .4; q.vz *= .4; hit = true; }
       if (hit && !q.n) { q.n = 1; this.sound.play('clank', q); if (q.kind === 'flare') { this.flare = { x: q.x, y: q.y, z: q.z, t: 15 }; for (const e of this.enemies) if (e.alive && !e.wave && hyp(e.x - q.x, e.z - q.z) < 17) e.lure(q.x, q.z, 9); this.source(q.x, q.z); return false; } this.source(q.x, q.z); for (const e of this.enemies) if (e.alive && !e.def.boss && hyp(e.x - q.x, e.z - q.z) < 13) { if (e.def.blind) { e.hear(q.x, q.z); e.lureT = 5; } else if (e.state === 'idle' || e.state === 'search') e.lure(q.x, q.z, 5); } } return q.t < 2.5; });
     for (let i = 0; i < 3; i++) { const m = this.boltM[i], q = this.shots[i]; m.visible = !!q; if (q) { m.position.set(q.x, q.y, q.z); m.rotation.set(q.t * 9, q.t * 7, 0); } } const F = this.flare; this.flareM.visible = !!F; if (F) { F.t -= dt; this.flareM.position.set(F.x, F.y, F.z); if (Math.random() < dt * 15) this.puff(F.x, F.y, F.z, 1, [.9, .4, .2], 1, .04, 2); if (F.t <= 0) this.flare = null; } }
+  cure() { return this.S.G.crew.vera || this.ch.healer?.(this) ? 80 : 55; }
   heal() { const i = this.S.inv, P = this.player; if (this.w.heal > 0 || P.hp <= 0) return; if (!i.med) { this.ui.toast('Нет аптечек'); return; } if (P.hp >= 100) { this.ui.toast('Здоровье полное'); return; } this.w.heal = this.S.G.up.kit ? .6 : 1.15; this.w.rel = 0; this.net?.anim('heal', this.w.heal); this.sound.play('heal'); }
 
   // ---------- Кадр ----------
@@ -373,8 +374,8 @@ export class Game {
     // Действия
     w.cd -= dt; w.dry -= dt; w.sw = Math.min(1, w.sw + dt * 3.2); if (w.melee > 0) w.melee -= dt; if (I.take('KeyR', 'reload')) this.reload(); if (I.take('Digit1')) this.switchWeapon(inv.slots[0]); if (I.take('Digit2')) this.switchWeapon(inv.slots[1]); if (I.take('KeyG', 'throw')) this.throwIt('bolt'); if (I.take('KeyT', 'flare')) this.throwIt('flare'); if (I.take('swap', 'wheel', 'KeyQ')) this.switchWeapon(); if (I.take('KeyH', 'med')) this.heal(); if (I.take('KeyV', 'melee')) this.melee(); if (I.take('KeyF', 'light') && S.f.lamp) { P.light = !P.light; this.sound.play('empty'); }
     if (I.fire || I.take('fire')) this.shoot(); I.pressed.delete('fire');
-    if (w.rel > 0) { w.rel -= dt; const k = inv.cur; if (w.rel <= 0) { if (k && k !== 'shotgun') { const n = Math.min(this.magOf(k) - inv[k].mag, inv.res[k]); inv[k].mag += n; inv.res[k] -= n; this.net?.op?.('rel', k, { n }); this.sound.play('slide'); } else if (k) { inv.shotgun.mag++; inv.res.shotgun--; this.net?.op?.('rel', k, { n: 1 }); this.sound.play('mag'); if (inv.shotgun.mag < this.magOf(k) && inv.res.shotgun > 0) { w.rel += this.relT; w.relF = 1; } else { this.sound.play('pump'); w.pumpT = .42; } } this.ui.inv(this); } }
-    if (w.heal > 0) { w.heal -= dt; if (w.heal <= 0) { inv.med--; this.net?.op?.('heal'); P.hp = Math.min(100, P.hp + (this.S.G.crew.vera || this.ch.healer?.(this) ? 80 : 55)); this.ui.inv(this); } }
+    if (w.rel > 0) { w.rel -= dt; const k = inv.cur; if (w.rel <= 0) { if (k && k !== 'shotgun') { const n = Math.min(this.magOf(k) - inv[k].mag, inv.res[k]); inv[k].mag += n; inv.res[k] -= n; if (this.net?.client) this.net.op('rel', k, { n }); this.sound.play('slide'); } else if (k) { inv.shotgun.mag++; inv.res.shotgun--; if (this.net?.client) this.net.op('rel', k, { n: 1 }); this.sound.play('mag'); if (inv.shotgun.mag < this.magOf(k) && inv.res.shotgun > 0) { w.rel += this.relT; w.relF = 1; } else { this.sound.play('pump'); w.pumpT = .42; } } this.ui.inv(this); } }
+    if (w.heal > 0) { w.heal -= dt; if (w.heal <= 0) { inv.med--; P.hp = Math.min(100, P.hp + this.cure()); if (this.net?.client) this.net.op('heal'); this.ui.inv(this); } }
     // Подсказка взаимодействия
     this.useT -= dt; const held = I.useHeld || I.keys.has('KeyE'), press = I.take('KeyE', 'use'); let u = this.findUse(press); if (u) { if (u.hold && !u.off) { if (held) { this.hold += dt; if (this.hold >= u.hold) { this.hold = 0; const v = this.findUse(); if (v && v.label === u.label && v.hold && !v.off) { I.useHeld = false; I.keys.delete('KeyE'); this.useL = null; this.run(v); } } } else this.hold = 0; } else { this.hold = 0; if (press) { this.useL = null; this.run(u); } } } else this.hold = 0; this.ui.use(this.mode === 'play' && !this.reading ? u : null, u?.hold ? this.hold / u.hold : 0);
   }
@@ -407,7 +408,7 @@ export class Game {
     // Оружие в руках
     w.kick = Math.max(0, w.kick - dt * (/shotgun|rifle/.test(this.S.inv.cur) ? 3.2 : this.S.inv.cur === 'smg' ? 12 : 7)); const cur = this.S.inv.cur, a = w.ads, q = w.kick * w.kick, ml = w.melee > 0 ? Math.sin(Math.PI * clamp(w.melee / .62, 0, 1)) : 0, he = w.heal > 0 ? 1 : 0; this.heK = lerp(this.heK || 0, he, Math.min(1, dt * 9)); const down = (1 - w.sw) * .35 + this.heK * .4; w.since = (w.since ?? 9) + dt; if (w.pumpT > 0) w.pumpT -= dt;
     const as = this.armS ||= {}; as.cur = cur || 'lamp'; as.rel = w.rel > 0 ? clamp(1 - w.rel / (this.relT || 1), 0, 1) : -1; as.first = !w.relF; as.since = w.since; as.empty = !!cur && this.S.inv[cur].mag === 0; as.wasEmpty = w.dryR; as.pumpT = w.pumpT || 0; const pz = this.arms.update(dt, as), k9 = ez(22, dt), ap = this.apz ||= { p: [0, 0, 0], r: [0, 0, 0] }; for (let i = 0; i < 3; i++) { ap.p[i] = lerp(ap.p[i], pz.p[i], k9); ap.r[i] = lerp(ap.r[i], pz.r[i], k9); }
-    const V = this.view, bobX = Math.sin(P.bob) * .012 * amt, bobY = -Math.abs(Math.sin(P.bob)) * .014 * amt, idle = Math.sin(this.time * 1.6) * .003; V.position.set((lerp(.2, 0, a) + bobX + w.swayX - ml * .16 + ap.p[0]) * .4, (lerp(-.19, SIGHT[cur] ?? -.1, a) + bobY + idle + w.swayY - down + ap.p[1]) * .4, (lerp(-.42, -.36, a) + q * (cur === 'shotgun' || cur === 'rifle' ? .13 : .07) - ml * .3 + ap.p[2]) * .4); V.rotation.set(q * (cur === 'smg' ? .05 : .17) * lerp(1, .45, a) + ap.r[0] + ml * .2 - down * .8, lerp(.05, 0, a) + w.swayX * 1.4 + ml * .9 + ap.r[1], ml * .35 + ap.r[2] - w.swayX * .5); this.muz.position.fromArray(this.arms.g[cur || 'lamp'].muz); V.visible = P.hp > 0 && this.wake <= 0;
+    const V = this.view, bobX = Math.sin(P.bob) * .012 * amt, bobY = -Math.abs(Math.sin(P.bob)) * .014 * amt, idle = Math.sin(this.time * 1.6) * .003; V.position.set((lerp(.2, 0, a) + bobX + w.swayX - ml * .16 + ap.p[0]) * .4, (lerp(-.19, SIGHT[cur] ?? -.1, a) + bobY + idle + w.swayY - down + ap.p[1]) * .4, (lerp(-.42, -.36, a) + q * (cur === 'shotgun' || cur === 'rifle' ? .13 : .07) - ml * .3 + ap.p[2]) * .4); V.rotation.set(q * (cur === 'smg' ? .05 : .17) * lerp(1, .45, a) + ap.r[0] + ml * .2 - down * .8, lerp(.05, 0, a) + w.swayX * 1.4 + ml * .9 + ap.r[1], ml * .35 + ap.r[2] - w.swayX * .5); this.muz.position.fromArray(this.arms.g[cur || 'lamp'].muz); { const on = cur === 'rifle' && a > .72 && w.melee <= 0 && P.hp > 0 && this.wake <= 0; this.scoped = on; V.visible = P.hp > 0 && this.wake <= 0 && !on; this.scope.set(on, (a - .72) / .28, w.swayX * .5, bobY * 1.5, q); }
     c.updateMatrixWorld(); const fx = -Math.sin(P.yaw) * Math.cos(P.pitch), fy = Math.sin(P.pitch), fz = -Math.cos(P.yaw) * Math.cos(P.pitch); G.uFd.value.set(fx, fy, fz); G.uFp.value.set(x + fx * .28 + Math.cos(P.yaw) * .1, y - .08 + fy * .28, z + fz * .28 - Math.sin(P.yaw) * .1); G.uFi.value = P.light && P.hp > 0 && this.wake <= 0 ? 1.25 * (this.flick > 0 ? .75 : 1) : 0;
     this.sound.listener(P.x, P.z, P.yaw); if (this.dmgDir) { this.dmgDir.t -= dt; if (this.dmgDir.t <= 0) this.dmgDir = null; } this.ui.frame(this, dt);
   }

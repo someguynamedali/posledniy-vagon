@@ -124,6 +124,18 @@ const BUILD = {
   },
 };
 
+// Оптика у глаза: мир виден в круге во весь экран, вокруг темно. Рисуется первой, поэтому закрытое ею видеочип не считает.
+// Место и размер заданы прямо на экране: круг всегда вокруг точки прицела
+export class Scope {
+  constructor(parent) {
+    const u = this.u = { uR: { value: 1 }, uO: { value: new THREE.Vector2() } }, vs = `uniform float uR; uniform vec2 uO; out float r; void main(){ r=position.z; vec2 q=position.xy*uR+uO; gl_Position=vec4(q.x*projectionMatrix[0][0]/projectionMatrix[1][1],q.y,-.9999,1.); }`;
+    const ring = R => { const p = [], ix = [], N = 72; R.forEach(q => { for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2; p.push(Math.cos(a) * q, Math.sin(a) * q, q); } }); for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + N + 1; ix.push(a, b, a + 1, b, b + 1, a + 1); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); return g; };
+    const mk = (R, fs, o, order) => { const m = new THREE.Mesh(ring(R), new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: u, vertexShader: vs, side: THREE.DoubleSide, fragmentShader: `precision mediump float; in float r; out vec4 o; void main(){ ${fs} }`, ...o })); m.frustumCulled = false; m.renderOrder = order; return m; };
+    this.g = new THREE.Group(); this.g.visible = false; this.g.add(mk([.9, .925, .95, 6], 'float k=max(0.,1.-abs(r-.925)/.025); o=vec4(vec3(.1,.105,.115)*k*k+.004,1.);', {}, -2), mk([.7, .8, .905], 'float k=clamp((r-.7)/.2,0.,1.); o=vec4(0.,0.,0.,k*k*.8);', { transparent: true, depthTest: false, depthWrite: false }, 8)); parent.add(this.g);
+  }
+  // k: 0 — прицел ещё подносится к глазу, 1 — у глаза; x, y — качание, kick — отдача
+  set(on, k = 1, x = 0, y = 0, kick = 0) { this.g.visible = on; if (!on) return; this.u.uR.value = 1 + (1 - k) * .5 + kick * .1; this.u.uO.value.set(x, y + kick * .05); }
+}
 const AWAY = [-.16, -.42, .2], set = (m, p) => m.position.set(p[0], p[1], p[2]);
 const rough = (g, s) => {
   const o = g.clone(), p = o.attributes.position, L = [], q = i => p.getX(i) + ',' + p.getY(i) + ',' + p.getZ(i), seen = new Set(), n = g.index ? g.index.count : p.count, at = i => g.index ? g.index.getX(i) : i; for (let i = 0; i < p.count; i++) p.setXYZ(i, Math.round(p.getX(i) / s) * s, Math.round(p.getY(i) / s) * s, Math.round(p.getZ(i) / s) * s);

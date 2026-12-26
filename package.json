@@ -1,6 +1,6 @@
 {
   "name": "posledniy-vagon",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Последний вагон: игра и сервер комнат",
   "scripts": {
     "build": "node build.mjs",
