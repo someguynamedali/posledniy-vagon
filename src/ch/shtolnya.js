@@ -46,9 +46,9 @@ export default {
   // Малый насос по кругу: гудит — молчит. Главный насос гудит всегда
   upd(g, dt) {
     const f = g.S.f, U = cyc, V = g.level.dyn; U.t += dt; const a = Math.min(1, dt * 1.5); for (const i of [1, 2]) V['v' + i].mesh.rotation.z += ((f['z' + i] ? 4.6 : 0) - V['v' + i].mesh.rotation.z) * a; const main = f.dry3 || g.def || U.main; if (!g.def && !f.dry3) U.main = 0;
-    if (main) { if (!U.on) { U.on = true; show(g, true); } g.mask = .2; g.engine += (1 - g.engine) * a; g.rpm = .6; g.ui.gauge(); return; }
+    if (main) { if (!U.on) { U.on = true; show(g, true); } g.mask = .2; g.engine += (1 - g.engine) * a; g.rpm = .6; g.gaugeAll(); return; }
     const T = ON + OFF, q = U.t % T, on = q < ON; if (on && ON - q < 2 && !U.w) { U.w = 1; g.sound.play('bell', { x: g.player.x + 3, z: g.player.z }, .5); g.sound.play('clank', { x: -6, z: -6 }); }
     if (on !== U.on) { U.on = on; U.w = 0; show(g, on); g.sound.play(on ? 'crank' : 'stall', { x: -6, z: -6 }); if (!on && !calm(g) && g.once('hush32')) g.later(.6, () => g.say('Вы', 'Замолчал. Стоим.', 1.8)); } g.mask = on ? .25 : 1.5; const e = on ? .75 : 0; g.engine += (e - g.engine) * Math.min(1, dt * 2.5); g.rpm = .3;
-    if (calm(g) || g.S.G.dec.slu === 'lock') g.ui.gauge(); else if (on) g.ui.gauge('Насос гудит', 1 - q / ON, ON - q < 2 ? 'bad' : 'good'); else g.ui.gauge('Тишина. Не шумите', (q - ON) / OFF, 'bad');
+    if (calm(g) || g.S.G.dec.slu === 'lock') g.gaugeAll(); else if (on) g.gaugeAll('Насос гудит', 1 - q / ON, ON - q < 2 ? 'bad' : 'good'); else g.gaugeAll('Тишина. Не шумите', (q - ON) / OFF, 'bad');
   },
 };

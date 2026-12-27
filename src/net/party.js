@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { Avatar } from './avatar.js';
 import { WPN } from '../game.js';
+import { wear } from '../looks.js';
 const $ = s => document.querySelector(s), _v = new THREE.Vector3(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), lerp = (a, b, k) => a + (b - a) * k;
 export const GUNS = ['', 'pistol', 'shotgun', 'smg', 'rifle'], STATES = ['idle', 'search', 'scream', 'chase', 'wind', 'recover', 'stagger', 'down', 'dead'];
 export const cm = v => Math.round(v * 100), mr = v => Math.round(wrap(v) * 1000);
@@ -19,7 +20,7 @@ const CLIP = { rel: (a, d) => a.reload(d), heal: (a, d) => a.heal(d), hit: a => 
 export class Party {
   constructor(app) { this.app = app; this.game = app.game; this.ui = app.ui; this.mates = new Map(); this.tags = $('#tags'); this.list = $('#mates'); this.avatars = []; this.lk = ''; this.msgK = ''; }
   // Фигуры товарищей не выгружаются из видеопамяти при смене станции
-  types() { return [...this.mates.values()].map(m => 'pl:' + m.look); }
+  types() { return [...this.mates.values()].map(m => 'pl:' + wear(m.look)); }
   mate(id) { let m = this.mates.get(id); if (!m) { const e = document.createElement('div'), b = document.createElement('b'), i = document.createElement('i'); i.append(document.createElement('u')); e.append(b, i); e.dataset.who = id; this.tags.append(e); this.mates.set(id, m = { id, name: '', look: '', hp: 100, left: 0, on: true, tr: new Track([2, 3]), tag: e, st: { x: 0, z: 0, yaw: 0, pitch: 0, gun: '', aim: 0, down: 0 }, foot: 0 }); } return m; }
   drop(id) { const m = this.mates.get(id); if (!m) return; m.av?.dispose(); m.av = null; m.tag.remove(); this.mates.delete(id); this.lk = ''; }
   // Каждый кадр: s — [x, z, yaw, pitch, оружие, прицел] в метрах
@@ -53,7 +54,9 @@ export class Party {
   // Крупная подпись по центру: вы упали, поезд ждёт
   big(t) { t ||= ''; if (t !== this.msgK) { this.msgK = t; const e = $('#coMsg'); e.textContent = t; e.classList.toggle('on', !!t); } }
   // Кнопка «Готов» перед отправлением. v: { t, me } или пусто
-  ask(v) { const b = $('#coGo'); b.hidden = !v; if (v) { b.disabled = !!v.me; b.textContent = v.me ? `Ждём остальных: ${v.n}/${v.all}` : `${this.game.input.touch ? '' : 'Y · '}Готов ехать (${v.n}/${v.all})`; } this.vk = v; }
+  ask(v) { const b = $('#coGo'); b.hidden = !v; if (v) { b.disabled = !!v.me; b.textContent = v.me ? `Ждём остальных: ${v.n}/${v.all}` : `${this.game.input.touch ? '' : 'Y · '}${v.w ? 'Готов идти' : 'Готов ехать'} (${v.n}/${v.all})`; } this.vk = v; }
+  // Игра закончилась, а комната осталась: фигуры и надписи убираются, игроки в списке
+  calm() { for (const m of this.mates.values()) { m.av?.dispose(); m.av = null; m.shown = m.vis = false; m.tag.classList.remove('on'); } this.lk = ''; this.list.textContent = ''; this.big(); this.ask(); this.avatars.length = 0; delete this.game.player.field; }
   end() { for (const id of [...this.mates.keys()]) this.drop(id); this.tags.textContent = this.list.textContent = ''; this.big(); this.ask(); this.avatars.length = 0; delete this.game.player.field; }
 }
 export { WPN };

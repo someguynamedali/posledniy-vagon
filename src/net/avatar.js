@@ -5,6 +5,8 @@ import { Rig } from '../rig.js';
 import { makeMaterial, dropMaterial } from '../gfx.js';
 import { playerType } from '../bodies.js';
 import { Q } from '../quality.js';
+import { GUNS } from '../weapons.js';
+import { guns } from '../looks.js';
 
 const V3 = THREE.Vector3, sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, lerp = (a, b, k) => a + (b - a) * k, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // Точки хвата в координатах оружия: запястья правой и левой руки. Фигура смотрит вдоль +z, поэтому её правая рука — aL (x < 0), левая — aR
@@ -21,19 +23,20 @@ export class Avatar {
   }
   // Смена внешности: новая фигура на том же месте
   wear(look) {
-    if (look === this.look && this.rig) return; this.look = look; const old = this.rig; const g = this.game; this.rig = new Rig(playerType(look), g.scene); this.rig.act = () => this.act(); this.rig.extra = d => this.arm(d);
+    if (look === this.look && this.rig) return; this.look = look; const F = guns(look); this.fin = k => F[GUNS.indexOf(k)] || 0; if (this.gun) this.arms(); const old = this.rig; const g = this.game; this.rig = new Rig(playerType(look), g.scene); this.rig.act = () => this.act(); this.rig.extra = d => this.arm(d);
     if (!this.mesh) { this.mat = makeMaterial({ dynamic: { probe: this.rig.probe, flash: this.rig.flash, key: this.rig.key } }); this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat); this.mesh.matrixAutoUpdate = false; this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.updateMatrixWorld = () => { }; g.scene.add(this.mesh); }
     else { this.mat.uniforms && Object.assign(this.rig.probe.value, {}); this.mesh.material = (dropMaterial(this.mat), this.mat = makeMaterial({ dynamic: { probe: this.rig.probe, flash: this.rig.flash, key: this.rig.key } })); }
     if (old) { this.rig.ph = old.ph; old.dispose(); } this.put();
   }
   put() { const R = this.rig.root; R.position.set(this.x, 0, this.z); R.rotation.set(0, this.yaw + Math.PI, 0); }
+  arms() { const A = this.game.arms, i = this.fin(this.gun); this.g0 = A.held(this.gun, i); this.g1 = A.far(this.gun, i); }
   // s — принятое состояние: { x, z, yaw, pitch, gun, aim, down }
   fire(k) { this.kick = 1; this.up = Math.max(this.up, .75); this.upT = 1.6; } reload(d) { this.rel = this.relD = d; } melee() { this.hit = .62; } heal(d) { this.med = this.medD = d; }
   update(dt, s) {
     const g = this.game, r = this.rig, dx = s.x - this.x, dz = s.z - this.z, mv = Math.sqrt(dx * dx + dz * dz); if (mv > 3) this.speed = 0; else this.speed = lerp(this.speed, mv / Math.max(dt, .001), Math.min(1, dt * 10)); this.x = s.x; this.z = s.z; this.pitch = s.pitch;
     // Ноги поворачиваются вслед за взглядом: стоя — с запасом, на ходу — сразу
     const a = wrap(s.yaw - this.yaw), idle = this.speed < .4; if (Math.abs(a) > (idle ? .7 : 0) || this.turning) { this.turning = idle && Math.abs(a) > .05; this.yaw += a * Math.min(1, dt * (idle ? 7 : 12)); } this.twist = wrap(s.yaw - this.yaw);
-    if (this.gun !== s.gun) { this.gun = s.gun; this.sw = 0; if (s.gun) { this.g0 = g.arms.held(s.gun); this.g1 = g.arms.far(s.gun); } } this.sw = Math.min(1, this.sw + dt * 3.2);
+    if (this.gun !== s.gun) { this.gun = s.gun; this.sw = 0; if (s.gun) { this.arms(); } } this.sw = Math.min(1, this.sw + dt * 3.2);
     this.upT = Math.max(0, (this.upT || 0) - dt); this.up = lerp(this.up, s.aim ? 1 : this.upT > 0 ? .75 : 0, Math.min(1, dt * 9)); this.kick = Math.max(0, this.kick - dt * 6); this.rel = Math.max(0, this.rel - dt); this.hit = Math.max(0, this.hit - dt); this.med = Math.max(0, this.med - dt); this.isDown = s.down; this.down = Math.max(0, Math.min(1, this.down + (s.down ? dt / .75 : -dt / .9)));
     // Шаг назад или вбок: фаза идёт в обратную сторону
     const back = mv > .001 && dx * -Math.sin(this.yaw) + dz * -Math.cos(this.yaw) < -.3 * mv; r.advance((back ? -1 : 1) * Math.min(mv, .4), this.speed); this.put(); r.root.position.x += s.ox || 0;

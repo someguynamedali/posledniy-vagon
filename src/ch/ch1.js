@@ -46,8 +46,8 @@ export default {
     if (!f.gate && f.pistol) add(-1.45, 1.15, 5.95, f.power ? 'Поднять ворота' : 'Пульт обесточен', () => f.power && evGate(g), { off: !f.power, r: 2.3, hold: .8 }); },
   onDoor(g, id) { if (id === 'plat') { g.S.f.plat = 1; evPlatform(g); } if (id === 'yard') { g.spawn('yard1'); g.spawn('yard2'); g.spawn('yardr'); g.checkpoint(); } if (id === 'bag') g.spawn('bag1'); if (id === 'sec') g.say('Вы', 'Пост охраны. Повезло.', 2); if (id === 'yardIn') g.ui.hint('Открыт короткий путь между двором и депо.'); },
   onTake(g, id, d) { const f = g.S.f;
-    if (id === 'lamp') { f.lamp = 1; g.player.light = true; g.ui.hint('Фонарь включён. Откройте дверь и найдите поезд.'); g.setView(); }
-    if (id === 'pistol') { f.pistol = 1; g.S.inv.res.pistol += 8; g.later(1.2, () => { g.sound.play('slam', { x: -28, z: 4 }); g.shake = .15; g.spawn('hall1'); }); g.later(2, () => g.say('Вы', 'В цеху кто-то есть.', 2.4)); g.later(.3, () => g.checkpoint()); }
+    if (id === 'lamp') { f.lamp = 1; g.each(() => { g.player.light = true; g.setView(); }); g.ui.hint('Фонарь включён. Откройте дверь и найдите поезд.'); }
+    if (id === 'pistol') { f.pistol = 1; g.gift(i => { i.res.pistol += 8; }); g.later(1.2, () => { g.sound.play('slam', { x: -28, z: 4 }); g.shake = .15; g.spawn('hall1'); }); g.later(2, () => g.say('Вы', 'В цеху кто-то есть.', 2.4)); g.later(.3, () => g.checkpoint()); }
     if (id === 'shotgun') { g.ui.hint('Дробовик: смертелен в упор, бесполезен издалека. Смена оружия — кнопка со стрелками.'); g.checkpoint(); } if (id === 'seckey') { f.key = 1; g.ui.toast('Ключ охраны'); }
     if (id === 'fuse') { f.fuse = 1; g.ui.toast('Предохранитель'); g.later(.9, () => { if (g.once('run1')) { g.flicker(.8); g.spawn('run1'); } }); g.checkpoint(); }
     if (id === 'can1') g.later(1.5, () => { g.sound.play('chime', { x: 14, z: 0 }); g.say('Громкоговоритель', 'Пассажир с канистрой, отойдите от края платформы.', 4.2, { voice: 96 }); });
@@ -63,6 +63,6 @@ export default {
     at(9, 'a', () => g.say('Вы', 'Они просто стоят… и смотрят.', 3)); at(19, 'b', () => { g.staticT = 9; g.say('Радио', 'Узловая-4, видим ваш состав. Следующая остановка — Пустая платформа. Там кто-то подаёт сигнал.', 6.4, { voice: 128, pos: { x: -2.4, z: 10.9 } }); });
     at(26, 'b2', () => { if (g.S.G.dec.step === 1) g.say('Степаныч', 'Депо вызывает сорок первый. Круг стоит, я жив. Дальше сам, сынок.', 4.4, { voice: 92, pos: { x: -2.4, z: 10.9 } }); else if (g.S.G.dec.step === 0) g.say('Вы', 'Депо не отвечает. Степаныч, наверное, спит. Наверное.', 3.4); });
     at(31, 'c', () => { g.sound.play('bang', { x: -16, z: 10 }); g.shake = .45; g.flicker(1.5); g.vib(120); }); at(33.4, 'd', () => { for (let i = 0; i < 3; i++) g.later(i * .6, () => g.sound.play('stepM', { x: -17 - i * 1.4, z: 10 }, 2)); g.say('Вы', 'В вагоне кто-то ходит. Двери закрыты…', 3); R.step = 'car'; });
-    if (R.step === 'car' && g.player.x < -14.2) { R.step = 'dark'; g.trainDark = 1.7; g.sound.play('down'); g.later(1.1, () => g.sound.play('paper')); g.later(1.75, () => { g.sound.play('sting'); g.items.log.mesh.visible = true; g.refreshGlint(); L.probe(-17.7, 1, 10.8, g.items.log.probe.value); R.step = 'log'; g.say('Вы', 'Этого листа здесь не было.', 2.6); }); }
+    if (R.step === 'car' && g.any(P => P.x < -14.2)) { R.step = 'dark'; g.trainDark = 1.7; g.sound.play('down'); g.later(1.1, () => g.sound.play('paper')); g.later(1.75, () => { g.sound.play('sting'); g.items.log.mesh.visible = true; g.refreshGlint(); L.probe(-17.7, 1, 10.8, g.items.log.probe.value); R.step = 'log'; g.say('Вы', 'Этого листа здесь не было.', 2.6); }); }
     if (R.step === 'end') { R.te += dt; if (R.te > 13 && !R.done) { R.done = 1; g.nextChapter(); } } },
 };

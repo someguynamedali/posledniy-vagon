@@ -12,6 +12,7 @@ import { UPS } from './content.js';
 import { nextTalk, idleLine, banter } from './stories.js';
 import { Atmo } from './atmo.js';
 import { Bag } from './bag.js';
+import { earn } from './wallet.js';
 
 export const WPN = {
   pistol: { name: 'Пистолет', mag: 8, dmg: 30, head: 2.3, pel: 1, spread: .018, ads: .004, cd: .28, rel: 1.45, kick: .028, noise: 21, max: 64 },
@@ -23,7 +24,7 @@ export const WPN = {
 const NAME = { ammo: d => `Патроны для пистолета (${d.q})`, shells: d => `Патроны для дробовика (${d.q})`, smga: d => `Патроны для ПП (${d.q})`, rifa: d => `Патроны для винтовки (${d.q})`, med: (d, g) => g.S.inv.med >= g.medMax() ? 'Аптечки: больше не унести' : 'Взять аптечку', rare: d => `Редкая деталь${d.q > 1 ? ` (${d.q})` : ''}`, part: d => `Детали (${d.q || 1})`, can: () => 'Взять канистру', flares: d => `Сигнальные патроны (${d.q || 2})` };
 const SIGHT = { shotgun: -.096, smg: -.088, rifle: -.082 }; // высота прицельной линии
 const AMMO = { ammo: ['pistol', 'пистолет'], shells: ['shotgun', 'дробовик'], smga: ['smg', 'пистолет-пулемёт'], rifa: ['rifle', 'винтовка'] };
-const SAVE = 'last-wagon-save-1', RUN = 'last-wagon-run-1', BEST = 'last-wagon-run-best', COOP = 'last-wagon-coop-1', V3 = THREE.Vector3, _w = new V3(), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
+const SAVE = 'last-wagon-save-1', RUN = 'last-wagon-run-1', BEST = 'last-wagon-run-best', COOP = 'last-wagon-coop-1', COCAMP = 'last-wagon-coop-camp-1', V3 = THREE.Vector3, _w = new V3(), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
 // Доля сглаживания за dt: r — скорость, настроенная при 60 кадрах в секунду. При любой другой частоте движение то же самое
 export const hyp = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z); // Math.hypot в несколько раз медленнее и каждый раз занимает память
 export const ez = (r, dt) => 1 - Math.pow(Math.max(0, 1 - r / 60), dt * 60);
@@ -43,6 +44,10 @@ const G0 = () => ({ parts: 0, cond: { eng: 70, hull: 80, el: 75 }, up: {}, crew:
 const perCh = () => ({ f: { fuel: 0 }, got: [], dead: [], doors: [], spawned: [], drops: [], fired: [], loc: 0, locs: {} });
 const LOC = ['got', 'dead', 'doors', 'spawned', 'drops'];
 export const levelOf = s => s?.loc || s?.ch || 1; // локация внутри главы загружается как отдельный уровень
+// Имя места: по нему хозяин и гость понимают, что стоят на одной и той же станции. placeOf — по сохранению, keyAt — по загруженной главе
+export const placeOf = s => s?.run ? keyOf(s.run) : 'c' + levelOf(s), keyAt = ch => ch ? ch.key ?? 'c' + ch.n : '';
+// Снаряжение к главе: со второй станции дробовик есть у каждого
+const outfit = (i, n) => { if (n > 2 && i.slots.length < 2 && i.pistol) { i.shotgun ||= { mag: 5 }; i.slots = [...new Set([...i.slots, 'shotgun'])]; i.res = { ...i.res, shotgun: Math.max(i.res.shotgun, 8) }; return true; } };
 export const fresh = () => ({ v: 1, ch: 1, ph: 'st', ...perCh(), inv: { pistol: null, shotgun: null, smg: null, rifle: null, slots: [], res: { pistol: 0, shotgun: 0, smg: 0, rifle: 0 }, med: 0, cans: 0, cur: null, flares: 0, bolts: 0 }, G: G0(), hp: 100, x: -29.1, z: -6.4, yaw: -1.9, st: { time: 0, shots: 0, hits: 0, kills: 0, deaths: 0, notes: 0, ct: {} } });
 // Снаряжение по умолчанию, если глава выбрана из меню без сохранения
 export function preset(n) { const s = fresh(), i = s.inv; s.ch = n; if (n > 7) n = 4; s.ph = 'in'; s.f.lamp = 1; i.pistol = { mag: 8 }; i.res.pistol = 40; i.shotgun = { mag: 5 }; i.res.shotgun = 8; i.slots = ['pistol', 'shotgun']; i.cur = 'pistol'; i.med = 2; s.G.parts = 3 + n; if (n > 2) { s.G.crew.lida = 1; s.G.crew.egor = 1; } if (n > 3) { i.bolts = 1; i.flares = 2; i.smg = { mag: 30 }; i.res.smg = 60; i.slots = ['smg', 'shotgun']; i.cur = 'smg'; } if (n > 4) { s.G.crew.vera = 1; i.rifle = { mag: 5 }; i.res.rifle = 10; s.G.dec.route = 'long'; } if (n > 5) s.G.dec.trust = 1; s.x = -10; s.z = 9.3; s.yaw = 1.57; return s; }
@@ -55,7 +60,7 @@ export class Game {
   }
   // Профиль графики: сколько врагов, частиц, клубов пара и теней допускается одновременно
   quality(Q) { this.maxEnemies = Q.en; this.pN = Q.parts; this.mN = Q.mist; this.parts.geometry.setDrawRange(0, Q.parts); this.mist.geometry.setDrawRange(0, Q.mist); this.stage.shade = Q.shadow; this.atmo.quality(Q); G.uLow.value = Q.simple ? .045 : 0; }
-  cast(ch) { return [...new Set(ch.run ? ['w', 'c', ...ch.node?.foes || [], ...ch.bodies || [], ...this.net?.types() || []] : (CAST[ch.n] || 'w r').split(' '))].filter(bodies.has); }
+  cast(ch) { return [...new Set([...ch.run ? ['w', 'c', ...ch.node?.foes || [], ...ch.bodies || []] : (CAST[ch.n] || 'w r').split(' '), ...this.net?.types() || []])].filter(bodies.has); }
   // Фигуры и вещи станции собираются по одной, пока идёт титр: первый враг и первая находка не дадут рывка посреди игры
   async prepare(cb) {
     const L = this.cast(this.ch), T = [...new Set(Object.values(this.ch.items || {}).map(d => d.k))], n = L.length * 3 + T.length; pace.start();
@@ -67,6 +72,8 @@ export class Game {
   setLevel(level, ch) {
     this.ch?.leave?.(this); bodies.live = false; this.sound.hush();
     for (const e of [...this.enemies, ...this.phantoms, ...this.npcs]) e.rig.dispose(); this.enemies = []; this.phantoms = []; this.npcs = []; trimBodies(this.cast(ch)); this.stage.clear();
+    // Преграды, которые глава может сдвинуть или убрать: исходное положение нужно, чтобы гость получал только отличия
+    level.mob ||= level.cols.flatMap((c, i) => c.mv || c.tag && c.tag !== 'door' && c.tag !== 'train' ? [[i, c.on, c.x0, c.x1, c.z0, c.z1]] : []);
     this.level = level; this.ch = ch; this.nav = new Nav(level.cols, ch.bounds); this.playerField = this.nav.field(-9, 9.4); this.noiseField = null; this.fieldC = this.noiseC = -1; this.items = {};
     for (const id in ch.items) { const d = ch.items[id], pr = { value: new V3() }, m = new THREE.Object3D(); m.position.set(...d.p); m.rotation.y = (id.charCodeAt(1) * 1.7 + id.length) % 6.28; this.items[id] = { id, d, mesh: m, probe: pr, pos: new V3(d.p[0], d.p[1] + (d.k === 'can' ? .3 : .06), d.p[2]) }; }
   }
@@ -117,7 +124,10 @@ export class Game {
   hasSave() { return !!store.get(SAVE); }
   saveCh() { try { return levelOf(JSON.parse(store.get(SAVE))); } catch { return 1; } }
   // У «Вечного рейса» отдельная ячейка: он никогда не затирает сюжетную кампанию
-  get slot() { return this.S?.run ? this.runKey : SAVE; }
+  get slot() { return this.S?.run ? this.runKey : this.camp; }
+  get camp() { return this.net ? COCAMP : SAVE; } // общая кампания хранится отдельно и одиночную не трогает
+  chKey(n) { return (this.net ? 'last-wagon-coop-ch-' : 'last-wagon-ch-') + n; }
+  campSave(key) { try { const s = !key && this.net?.client ? JSON.parse(JSON.stringify(this.net.S0)) : JSON.parse(store.get(key || this.camp)); return s && s.v === 1 && s.f && s.inv && !s.run && CAST[levelOf(s)] ? s : null; } catch { return null; } }
   get runKey() { return this.net ? COOP : RUN; } // совместный рейс не трогает одиночный
   runSave(key) { try { const s = !key && this.net?.client ? JSON.parse(JSON.stringify(this.net.S0)) : JSON.parse(store.get(key || this.runKey)); return s && s.v === 1 && s.f && s.inv && s.run?.node && s.run.v === VER ? s : null; } catch { return null; } }
   best() { try { return { km: 0, stops: 0, saved: 0, n: 0, ...JSON.parse(store.get(this.net ? BEST + '-coop' : BEST)) }; } catch { return { km: 0, stops: 0, saved: 0, n: 0 }; } }
@@ -127,21 +137,28 @@ export class Game {
   // Станция рейса, на которой он сейчас. Номер удачной раскладки сразу уходит в сохранение: после перезагрузки станция та же
   runAt() { return this.runSave()?.run; }
   pinRun(run) { if (this.net?.client) return; const s = this.runSave(); if (s && s.run.idx === run.idx && s.run.seed === run.seed && s.run.node.salt !== run.node.salt) { s.run.node.salt = run.node.salt; store.set(this.runKey, JSON.stringify(s)); } }
-  nextStop() { this.bag.sweep(); const S = this.S, run = S.run, P = this.player; run.tank = S.f.fuel; const c = S.G.cond; run.low = (c.eng + c.hull + c.el) / 3 < 50 ? 1 : 0; if (!depart(run)) { run.way = 0; depart(run); } const N = { ...S, ...perCh(), ch: 90, ph: 'in', hp: Math.max(60, P.hp), x: P.x, z: P.z, yaw: P.yaw }; N.f.fuel = run.tank; N.f.lamp = 1; N.inv = { ...S.inv, cans: Math.min(2, S.inv.cans) }; this.net?.pack(N, true); this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(90); }
-  newGame() { store.del(SAVE); this.S = fresh(); this.applyState(); this.wake = 4.2; this.checkpoint(true); }
-  begin(S) { this.S = S; store.set(this.slot, JSON.stringify(S)); if (!S.run) store.set('last-wagon-ch-' + S.ch, JSON.stringify(S)); } // начало главы
-  chapterState(n) { try { const s = JSON.parse(store.get('last-wagon-ch-' + n)); if (s?.ch === n) return this.norm(s); } catch { } return n === 1 ? fresh() : preset(n); }
+  // Выплата за рубеж: считается по состоянию мира, поэтому повтор с контрольной точки ничего не прибавляет. Напарникам хозяин шлёт тот же итог
+  pay(o) { const S = this.S, L = [S, ...Object.entries(S.locs || {}).filter(([id]) => +id !== levelOf(S)).map(q => q[1])], sum = k => L.reduce((a, l) => a + (l[k]?.length || 0), 0); o = { ...o, dead: sum('dead'), got: sum('got') }; const w = earn(o); if (w) this.coins = w; this.net?.pay?.(o); return w; }
+  nextStop() { this.bag.sweep(); const S = this.S, run = S.run, P = this.player; this.pay({ id: `r${run.seed}:${run.idx}`, idx: run.idx, hard: run.node.cond?.length ? 1 : 0 }); run.tank = S.f.fuel; const c = S.G.cond; run.low = (c.eng + c.hull + c.el) / 3 < 50 ? 1 : 0; if (!depart(run)) { run.way = 0; depart(run); } const N = { ...S, ...perCh(), ch: 90, ph: 'in', hp: Math.max(60, P.hp), x: P.x, z: P.z, yaw: P.yaw }; N.f.fuel = run.tank; N.f.lamp = 1; N.inv = { ...S.inv, cans: Math.min(2, S.inv.cans) }; this.net?.pack(N, true); this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(90); }
+  newGame() { store.del(this.camp); this.S = fresh(); this.applyState(); this.wake = 4.2; this.checkpoint(true); }
+  begin(S) { this.S = S; store.set(this.slot, JSON.stringify(S)); if (!S.run) store.set(this.chKey(S.ch), JSON.stringify(S)); } // начало главы
+  chapterState(n) { try { const s = JSON.parse(store.get(this.chKey(n))); if (s?.ch === n) return this.norm(s); } catch { } return n === 1 ? fresh() : preset(n); }
   norm(s) { const f = fresh(), r = { ...f, ...s, inv: { ...f.inv, ...s.inv, res: { ...f.inv.res, ...s.inv.res } }, st: { ...f.st, ...s.st }, G: { ...f.G, ...s.G } }; r.st.ct = { ...r.st.ct }; if (!r.inv.slots.length) r.inv.slots = ['pistol', 'shotgun'].filter(k => r.inv[k]); return r; }
-  load() { try { const R = this.ch.run, s = R ? this.runSave() : JSON.parse(store.get(SAVE)); if (!s || s.v !== 1 || !s.f || !s.inv || (R ? keyOf(s.run) !== this.ch.key : levelOf(s) !== this.ch.n)) return false; this.S = this.norm(s); this.applyState(); return true; } catch (e) { console.warn(e); return false; } }
+  load() { try { const R = this.ch.run, s = R ? this.runSave() : this.campSave(); if (!s || s.v !== 1 || !s.f || !s.inv || (R ? keyOf(s.run) !== this.ch.key : levelOf(s) !== this.ch.n)) return false; this.S = this.norm(s); this.applyState(); return true; } catch (e) { console.warn(e); return false; } }
   checkpoint(silent) { const N = this.net; if (N) { if (N.client) return; if (!N.mine) return N.as(null, () => this.checkpoint(silent)); N.pack(this.S); } const S = this.S, P = this.player; if (this.ride && !this.ride.in) return; S.hp = P.hp; S.x = P.x; S.z = P.z; S.yaw = P.yaw; const j = JSON.stringify(S); if (silent) store.later(this.slot, j); else { store.set(this.slot, j); this.ui.saved(store.ok); } }
   retry() { const { deaths, time, ct } = this.S.st; if (!this.load()) { if (this.ch.run) return this.onChapter(90); if (this.ch.part) { this.S = this.chapterState(this.ch.part); this.begin(this.S); return this.onChapter(this.ch.part); } this.ch.n === 1 ? this.newGame() : (this.begin(this.chapterState(this.ch.n)), this.applyState()); } Object.assign(this.S.st, { deaths, time, ct }); store.set(this.slot, JSON.stringify(this.S)); }
   // Переход между локациями одной главы: у каждой свои двери, находки и враги, задачи главы и снаряжение общие.
   // Прежний уровень выгружается целиком, новый строится заново
-  travel(to, x, z, yaw) { const S = this.S, id = levelOf(S), P = this.player; if (this.mode !== 'play' || P.hp <= 0) return; (S.locs ||= {})[id] = Object.fromEntries(LOC.map(k => [k, S[k]])); const n = S.locs[to] || {}; for (const k of LOC) S[k] = n[k] || []; S.loc = to === S.ch ? 0 : to; S.x = x; S.z = z; S.yaw = yaw; S.hp = P.hp; this.mode = 'loading'; this.input.reset(); store.set(SAVE, JSON.stringify(S)); this.onChapter(to, 1); }
+  // now — без голосования: вместе уже едут или выбора не осталось. before — то, что совершается в момент ухода
+  travel(to, x, z, yaw, now, before) {
+    const N = this.net; if (N) { if (N.client || this.mode !== 'play') return; if (!now && !N.mayWalk(to, x, z, yaw, before)) return; if (!N.mine) return N.as(null, () => this.travel(to, x, z, yaw, 1, before)); } before?.();
+    const S = this.S, id = levelOf(S), P = this.player; if (this.mode !== 'play' || P.hp <= 0 && !N) return; (S.locs ||= {})[id] = Object.fromEntries(LOC.map(k => [k, S[k]])); const n = S.locs[to] || {}; for (const k of LOC) S[k] = n[k] || []; S.loc = to === S.ch ? 0 : to; S.x = x; S.z = z; S.yaw = yaw; S.hp = N ? Math.max(40, P.hp) : P.hp; N?.hop(S); this.mode = 'loading'; this.input.reset(); store.set(this.slot, JSON.stringify(S)); this.onChapter(to, 1); }
   // Переход к следующей главе: общее переносится, местное сбрасывается
-  nextChapter(to) { this.bag.sweep(); const S = this.S, inv = S.inv, n = to || this.ch.next || S.ch + 1, P = this.player; const N = { ...S, ...perCh(), ch: n, ph: 'in', hp: Math.max(60, P.hp), x: clamp(P.x, -25, -4.5), z: P.z, yaw: P.yaw }; N.f.lamp = 1; N.inv = { ...inv, cans: 0 }; if (n > 2 && N.inv.slots.length < 2) { N.inv.shotgun ||= { mag: 5 }; N.inv.slots = [...N.inv.slots, 'shotgun']; N.inv.res = { ...inv.res, shotgun: Math.max(inv.res.shotgun, 8) }; N.f.gun = 1; } N.G = S.G; this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(n); }
+  nextChapter(to) { const net = this.net; if (net) { if (net.client) return; if (!net.mine) return net.as(null, () => this.nextChapter(to)); } this.bag.sweep(); const S = this.S, inv = S.inv, n = to || this.ch.next || S.ch + 1, P = this.player; this.payCh(); const N = { ...S, ...perCh(), ch: n, ph: 'in', hp: Math.max(60, P.hp), x: clamp(P.x, -25, -4.5), z: P.z, yaw: P.yaw }; N.f.lamp = 1; N.inv = { ...inv, cans: 0 }; if (outfit(N.inv, n)) N.f.gun = 1; N.G = S.G; if (net) { net.pack(N, true); for (const k in N.mates) outfit(N.mates[k].inv, n); } this.mode = 'loading'; this.input.reset(); this.begin(JSON.parse(JSON.stringify(N))); this.onChapter(n); }
+  // Глава окончена. Номер выплаты случайный: глава, пройденная заново, оплачивается снова, но меньше
+  payCh(end) { const S = this.S; return this.pay({ id: `c${S.ch}:${Math.random().toString(36).slice(2, 12)}`, ch: S.ch > 7 ? 8 : S.ch, loc: Object.keys(S.locs || {}).filter(id => +id !== S.ch).length, end: end ? 1 : 0 }); }
   applyState() { // мир полностью восстанавливается из S
-    this.net?.restore?.(); const S = this.S, L = this.level, P = this.player; for (const e of [...this.enemies, ...this.phantoms, ...this.npcs]) e.rig.dispose(); this.enemies = []; this.phantoms = []; this.npcs = [];
+    this.player.m = {}; this.net?.restore?.(); const S = this.S, L = this.level, P = this.player; for (const e of [...this.enemies, ...this.phantoms, ...this.npcs]) e.rig.dispose(); this.enemies = []; this.phantoms = []; this.npcs = [];
     this.queue = []; this.timers = []; this.talkAsk = null; this.def = null; this.ride = null; this.wake = 0; this.dead = 0; this.shake = 0; this.tension = 0; this.hold = 0; this.boxCd = 0; this.dmgDir = null; this.ui.clear(); this.atmo.reset(); this.rumble = 0; this.reading = false; this.sub = null; this.shots = []; this.flare = null; this.flareM.visible = false; this.boltM.forEach(m => m.visible = false); this.throwCd = 0; this.trainDark = 0; this.staticT = 0; this.wind = 0; this.mask = 1; this.lightTarget = null; this.whiteT = 0; this.useL = null; this.useT = 0; this.goods(); this.pl.fill(0); this.mt.fill(0); this.pLive = this.mLive = 0; this.parts.visible = this.mist.visible = false;
     const inR = S.ph === 'in'; L.station.position.x = 0; L.station.visible = !inR; L.trees.visible = inR || this.ch.n === 1; L.trees.position.x = inR ? L.base : this.ch.east ?? 36; L.loop.position.x = L.base; this.shift = 0; this.setTrainDoors(!inR, true); this.mover = null; this.carry = null;
     for (const id in L.doors) { const d = L.doors[id]; d.open = S.doors.includes(id); d.t = d.open ? 1 : 0; d.col.on = !d.open; d.mesh.rotation.y = d.base + d.sw * d.t; }
@@ -153,7 +170,7 @@ export class Game {
     if (!this.ch.noTrain) for (const id of ['lida', 'egor', 'vera']) if (S.G.crew[id]) this.npcs.push(new Npc(this, id));
     this.engine = !this.ch.noTrain && (inR || S.f.ready) ? 1 : 0; this.rpm = inR ? .95 : S.f.ready ? .35 : 0; if (inR) { this.ride = { in: true, t: 0, v: 14, s: 0, step: '', joint: 5, d: null }; if (P.x < L.lx || P.x > -2 || P.z < 8.6) { P.x = -10; P.z = 9.3; } }
     if (this.net?.client) this.net.enter(); else { this.ch.enter?.(this); for (const id of S.spawned) if (!S.dead.includes(id)) this.spawnNow(id, true); } this.playerField = this.nav.field(P.x, P.z, this.playerField); this.fieldC = this.nav.nearest(P.x, P.z); this.fieldV = this.nav.ver; this.noiseC = -1; bodies.live = true;
-    this.ui.inv(this); this.objKey = null; this.net?.applied?.(); this.updateObjectives(); P.y = 1.62;
+    this.ui.inv(this); this.objKey = null; this.net?.applied?.(); this.updateObjectives(); P.y = 1.62; if (this.coins && !S.menu) { const w = this.coins; this.coins = null; this.ui.coins(w); }
   }
   // Страховка от тупика без патронов
   spare(i) { if (i.pistol && i.slots.reduce((n, k) => n + (i[k] ? (i[k].mag + i.res[k]) * WPN[k].dmg * WPN[k].pel : 0), 0) < 480) { if (!i.slots.includes('pistol')) i.slots[1] = 'pistol'; i.res.pistol = Math.max(i.res.pistol, 16 - i.pistol.mag); } if (i.cur && !i.slots.includes(i.cur)) i.cur = i.slots[0]; }
@@ -162,6 +179,22 @@ export class Game {
   folk() { return this.net ? this.net.folk() : this.solo ||= [this.player]; }
   close(x, z) { if (!this.net) return this.player; if (this.net.client) return this.net.close(x, z); let b = this.player, bd = 1e9; for (const P of this.net.folk()) { const d = hyp(P.x - x, P.z - z); if (d < bd) { bd = d; b = P; } } return b; }
   each(fn) { this.net ? this.net.each(fn) : fn(); }
+  // То, что касается каждого живого игрока по отдельности: холод, ветер, вода, приборы. P.m — его собственная память на этой станции
+  all(fn) { if (this.net) return this.net.client ? undefined : this.net.live1(fn); if (this.player.hp > 0) fn(this.player); }
+  any(fn) { return this.folk().some(fn); }
+  hurtOne(P, n, e) { this.net ? this.net.hurt(P, n, e) : this.hurtPlayer(n, e); }
+  // Дорога к игроку для тех, кто не враг: своя у каждого, пересчёт по очереди
+  way(dt) { const L = this.folk(); if (!L.length || (this.wayT = (this.wayT || 0) - dt) > 0) return; this.wayT = .3 / L.length; const P = L[this.wayN = ((this.wayN || 0) + 1) % L.length]; P.m.way = this.nav.field(P.x, P.z, P.m.way); }
+  // Каждому игроку: припасы за общее дело
+  gift(fn) { this.each(() => { fn(this.S.inv); this.ui.inv(this); }); }
+  // Упавшие товарищи: сами они не двигаются, но площадка под ними едет
+  fallen() { const N = this.net; return N && !N.client ? N.fallen() : []; }
+  // Незаметный перенос: коридор тот же, место другое
+  warp(P, s, x, z) { const N = this.net, c = N && !N.client && N.peers().find(c => c.P === P); if (c) return N.warp(c, s, x, z); P.x = P.x * s + x; P.z = P.z * s + z; if (s < 0) { P.yaw += Math.PI; P.vx = -(P.vx || 0); P.vz = -(P.vz || 0); } }
+  // Поставить нынешнего игрока на другое место. Гость узнаёт об этом сообщением
+  put(x, z, yaw) { const N = this.net, P = this.player; if (N?.remote) N.place(N.cur, x, z, yaw ?? P.yaw); else { P.x = x; P.z = z; if (yaw != null) P.yaw = yaw; } }
+  // Шкала над прицелом, одинаковая у всех
+  gaugeAll(...a) { this.net ? this.net.each(() => this.ui.gauge(...a)) : this.ui.gauge(...a); }
   cans() { return this.net ? this.net.cans() : this.S.inv.cans; }
   // Сколько клеток пути до ближайшего игрока; −1 — ни до кого не дойти
   reach(c) { if (!this.net) return this.playerField[c]; let b = -1; for (const P of this.net.folk()) { const n = P.field ? P.field[c] : -1; if (n >= 0 && (b < 0 || n < b)) b = n; } return b; }
@@ -200,7 +233,7 @@ export class Game {
   hurtPlayer(n, e) { const P = this.player; if (P.hp <= 0 || this.mode !== 'play') return; if (this.S.run) { if (this.S.run.up.vest) n *= .75; if (this.time - this.hurtT < .5) n *= .5; this.hurtT = this.time; } /* в толпе удары не складываются в мгновенную гибель */ P.hp -= n; this.shake = .5; this.sound.play('hurt'); this.vib(60); this.dmgDir = { x: e.x, z: e.z, t: 1.2 }; this.ui.hurt(); this.w.heal = 0; if (P.hp <= 0) { P.hp = 0; this.dead = .001; this.S.st.deaths++; if (this.S.run && !this.net) this.record(); this.sound.play('sting'); if (this.net && this.ui.panel) this.ui.close?.(); this.input.reset(); } this.ui.inv(this); }
   vib(ms) { if (this.settings.vib && !this.net?.remote) try { navigator.vibrate?.(ms); } catch { } }
   // ---------- Реплики и таймеры ----------
-  say(who, text, dur, o = {}) { this.queue.push({ who, text, dur: dur || 1.4 + text.length * .062, by: this.net?.actor, ...o }); }
+  say(who, text, dur, o = {}) { this.queue.push({ who, text, dur: dur || 1.4 + text.length * .062, by: this.net?.actor || this.net?.teller, ...o }); }
   later(t, fn) { this.timers.push({ t, fn: this.net ? this.net.bind(fn) : fn }); }
   once(id) { if (this.S.fired.includes(id)) return false; this.S.fired.push(id); return true; }
   // ---------- Задачи ----------
@@ -251,18 +284,20 @@ export class Game {
   openDoor(id) { const d = this.level.doors[id]; if (d.open) return; const again = this.S.f.shut === id; if (again) this.S.f.shut = 0; d.open = true; d.col.on = false; this.S.doors.push(id); this.sound.play('door', d.pos); this.nav.rebuild(); this.fieldT = 0; this.noise(d.pos.x, d.pos.z, 5); if (!again) this.ch.onDoor?.(this, id); this.updateObjectives(); }
   closeDoor(id, soft) { const d = this.level.doors[id]; if (!d.open) return; d.open = false; d.col.on = true; this.S.doors = this.S.doors.filter(x => x !== id); if (!soft) this.sound.play('slam', d.pos); this.nav.rebuild(); this.fieldT = 0; }
   give(k) { const inv = this.S.inv; if (!inv[k]) { inv[k] = { mag: this.magOf(k) }; } if (!inv.slots.includes(k)) { if (inv.slots.length < 2) inv.slots.push(k); else { const i = inv.slots.indexOf(inv.cur); const old = inv.slots[i < 0 ? 1 : i]; inv.slots[i < 0 ? 1 : i] = k; this.later(.5, () => this.ui.toast(`${WPN[old].name} — на стойке в мастерской`)); } } inv.cur = k; this.w.sw = 0; this.w.rel = 0; this.setView(); this.sound.play(k === 'pistol' ? 'slide' : 'pump'); }
+  // Сюжетное оружие в общей кампании получает каждый: иначе тот, кто не дотянулся первым, остался бы с пустыми руками
+  grant(k) { const N = this.net; if (!N || this.S.run) return this.give(k); const L = this.S.G.guns ||= []; if (!L.includes(k)) L.push(k); this.each(() => { const i = this.S.inv, H = i.had ||= []; if (H.includes(k) && i[k]) return; H.includes(k) || H.push(k); this.give(k); this.ui.inv(this); }); }
   magOf(k) { return Math.round(WPN[k].mag * (this.S.G.up.mag ? 1.5 : 1)); } maxOf(k) { return Math.round(WPN[k].max * (this.S.G.up.store ? 1.5 : 1) * (this.S.run?.wag.includes('store') ? 1.5 : 1)); } medMax() { return this.S.run?.wag.includes('store') ? 6 : 4; }
   take(id) {
-    const S = this.S, inv = S.inv, i = this.items[id], d = i.d; if (S.got.includes(id)) return; if (d.k === 'note') { S.st.notes++; S.got.push(id); this.openNote(id); i.mesh.visible = false; this.refreshGlint(); this.ch.onTake?.(this, id, d); return; }
+    const S = this.S, inv = S.inv, i = this.items[id], d = i.d; if (S.got.includes(id)) return; if (d.k === 'note') { S.st.notes++; S.got.push(id); if (this.net && !S.run) this.net.others(this.net.cur, `${this.net.cur.name} читает: «${this.ch.notes[id]?.[0]}». Запись в рюкзаке, раздел «Сюжет»`); this.openNote(id); i.mesh.visible = false; this.refreshGlint(); this.ch.onTake?.(this, id, d); return; }
     const u = this.bag.unit(d.k), want = u === 'flares' ? d.q || 2 : u === 'med' ? 1 : AMMO[d.k] && this.net ? Math.round(d.q * this.net.plenty) : d.q, fits = u ? this.bag.fit(u, want) : 0; if (u && !fits) { this.ui.toast('Не помещается: ' + this.bag.no(d)); return; } if (u && fits < want) this.bag.put(d.k, want - fits, null, [d.p[0], d.p[2]]); // остаток лежит на полу
     S.got.push(id); i.mesh.visible = false; this.sound.play('pick'); this.refreshGlint(); const am = AMMO[d.k];
     if (am) { inv.res[am[0]] += fits; this.ui.toast(`+${fits} · ${am[1]}${fits < want ? '. Остальное не поместилось' : ''}`); } if (d.k === 'med') { inv.med++; this.ui.toast('Аптечка'); } if (d.k === 'part' && d.q !== 0) { S.G.parts += d.q || 1; this.ui.toast(`Детали +${d.q || 1}`); } if (d.k === 'rare') { S.run.rare += d.q || 1; this.ui.toast(`Редкая деталь +${d.q || 1}`); } if (d.k === 'flares') { inv.flares += fits; this.ui.toast('Сигнальные патроны'); if (!S.G.h.fl) { S.G.h.fl = 1; this.ui.hint(this.input.touch ? 'Сигнальный патрон светит и отвлекает врагов. Кнопка с искрой.' : 'Сигнальный патрон светит и отвлекает врагов. Клавиша T.'); } }
-    if (d.k === 'bolts') { inv.bolts = 1; this.ui.hint(this.input.touch ? 'Болты: бросайте, чтобы отвлечь врага звуком. Кнопка с дугой.' : 'Болты: бросайте, чтобы отвлечь врага звуком. Клавиша G.'); } if (WPN[d.k]) this.give(d.k); if (d.k === 'can') { inv.cans++; this.ui.toast(this.ch.run ? `Канистра: с собой ${inv.cans}, в баке ${S.f.fuel}` : `Канистра ${S.f.fuel + inv.cans}/${this.ch.need}`); this.atmo.onCan(); this.checkpoint(); }
+    if (d.k === 'bolts') { this.net && !S.run ? this.each(() => { this.S.inv.bolts = 1; this.ui.inv(this); }) : inv.bolts = 1; this.ui.hint(this.input.touch ? 'Болты: бросайте, чтобы отвлечь врага звуком. Кнопка с дугой.' : 'Болты: бросайте, чтобы отвлечь врага звуком. Клавиша G.'); } if (WPN[d.k]) this.grant(d.k); if (d.k === 'can') { inv.cans++; this.ui.toast(this.ch.run ? `Канистра: с собой ${inv.cans}, в баке ${S.f.fuel}` : `Канистра ${S.f.fuel + inv.cans}/${this.ch.need}`); this.atmo.onCan(); this.checkpoint(); }
     this.ch.onTake?.(this, id, d); this.ui.inv(this); this.updateObjectives();
   }
   openNote(id) { this.sound.play('paper'); this.reading = true; this.input.reset(); this.ui.note(...this.ch.notes[id], () => { this.reading = false; if (this.onNote) { const f = this.onNote; this.onNote = null; f(); } }); }
   // ---------- Сюжетные события ----------
-  ask(title, text, opts) { if (this.net && (this.reading || this.net.mine && this.held)) return this.later(.4, () => this.ask(title, text, opts)); /* мир общий: вопрос подождёт, пока закроют другую панель */ this.reading = true; this.input.reset(); this.ui.choice(title, text, opts.map(o => ({ t: o[0], d: o[2], fn: () => { this.reading = false; this.input.reset(); o[1](); this.updateObjectives(); } }))); }
+  ask(title, text, opts) { if (this.net && (this.reading || this.net.mine && this.held)) return this.later(.4, () => this.ask(title, text, opts)); /* мир общий: вопрос подождёт, пока закроют другую панель */ const who = this.net?.cur; if (who) who.asked = [title, text, opts]; this.reading = true; this.input.reset(); this.ui.choice(title, text, opts.map(o => ({ t: o[0], d: o[2], fn: () => { if (who) who.asked = null; this.reading = false; this.input.reset(); o[1](); this.updateObjectives(); } }))); }
   evFuel() { const S = this.S, q = S.run ? Math.min(S.inv.cans, tankCap(S.run) - S.f.fuel) : S.inv.cans; S.f.fuel += q; S.inv.cans -= q; this.sound.play('pour', { x: -8, z: 8.4 }); this.ui.toast(`Бак: ${S.f.fuel}/${S.run ? tankCap(S.run) : this.ch.need}`); if (S.f.fuel >= this.ch.need && this.once('fuelok')) this.say('Вы', 'До следующей станции хватит.', 2.4); this.checkpoint(); this.ui.inv(this); this.updateObjectives(); }
   // В рейсе ящик полон один раз за остановку, дальше в нём остаётся только пистолетная обойма: без патронов не останешься
   evBox() { const inv = this.S.inv, f = this.S.f, last = this.S.run && f.box, k = this.S.G.up.store ? 1.5 : 1; let got = false; for (const [w, n] of last ? [['pistol', 16]] : [['pistol', 32], ['shotgun', 8], ['smg', 60], ['rifle', 6]]) { const q = Math.round(n * k); const add = inv[w] && inv.slots.includes(w) ? Math.min(q - inv.res[w], w === 'pistol' ? 999 : this.bag.fit(w)) : 0; if (add > 0) { inv.res[w] += add; got = true; } } if (got) { if (this.S.run) f.box = 1; this.boxCd = 45; this.sound.play('pick'); this.ui.toast('Запас пополнен'); } else this.ui.toast('Патронов пока хватает'); this.ui.inv(this); }
@@ -352,14 +387,14 @@ export class Game {
     else if (P.hp <= 0) { this.dead += dt; P.y = lerp(P.y, .35, Math.min(1, dt * 4)); P.pitch = lerp(P.pitch, .3, dt * 2); if (this.dead > 1.9 && this.mode === 'play') { this.mode = 'dead'; I.unlock(); this.ui.dead(this); } }
     else if (this.wake > 0) this.wake -= dt; else this.control(dt);
     this.chase(dt); for (let i = 0; i < this.enemies.length; i++) { const e = this.enemies[i]; if (e.left || e.live(dt)) continue; e.rig.dispose(); const k = this.enemies.indexOf(e); if (k >= 0) this.enemies.splice(k, 1); if (k <= i) i--; }
-    const up = this.net ? this.net.folk().length : P.hp > 0; if (this.def && up) this.updateDef(dt); if (this.ride && up) this.updateRide(dt); if (this.mode !== 'play') return; if (!this.ride) { this.ch.trig?.(this, P, S.f); } this.ch.upd?.(this, dt); if ((this.objT = (this.objT || 0) - dt) < 0) { this.objT = .7; this.updateObjectives(); } this.updatePhantoms(dt);
+    const up = this.net ? this.net.folk().length : P.hp > 0; if (this.def && up) this.updateDef(dt); if (this.ride && up) this.updateRide(dt); if (this.mode !== 'play') return; if (!this.ride) { if (this.net && !this.ch.run) this.net.trig(); else this.ch.trig?.(this, P, S.f); if (this.mode !== 'play') return; } this.ch.upd?.(this, dt); if (this.mode !== 'play') return; if (this.ch.own) this.all(Q => this.ch.own(this, dt, Q)); this.ch.sway?.(this, dt, P); if ((this.objT = (this.objT || 0) - dt) < 0) { this.objT = .7; this.updateObjectives(); } this.updatePhantoms(dt);
   }
   // Игрок занят записью, картой или паузой, а мир общий и не ждёт
   still(dt) { const P = this.player, I = this.input, w = this.w; I.lx = I.ly = 0; I.pressed.clear(); P.vx = P.vz = P.speed = 0; P.running = false; P.sneaking = true; w.ads = 0; w.sw = Math.min(1, w.sw + dt * 3.2); w.cd -= dt; if (w.rel > 0) w.rel = 0; if (w.heal > 0) w.heal = 0; if (w.melee > 0) w.melee -= dt; this.hold = 0; this.ui.use(null); }
   // Действие самого игрока: в совместной игре важно, кто его сделал
   run(u) { this.net ? this.net.acting(u.act) : u.act(); }
   updatePhantoms(dt) { for (let i = 0; i < this.phantoms.length; i++) { const p = this.phantoms[i]; if (this.phantom1(p, dt)) continue; const k = this.phantoms.indexOf(p); if (k >= 0) this.phantoms.splice(k, 1); if (k <= i) i--; } }
-  phantom1(p, dt) { const P = this.player; p.t = (p.t || 0) + dt; if (p.still) return true; p.rig.po.atk = p.stare ? .12 : 0; p.rig.later(p.walk || 0, this.time); if (p.stare) { const dx = P.x - (p.x - this.shift), dz = P.z - p.z; p.rig.root.rotation.y = Math.atan2(dx, dz); return true; } if (p.look) p.rig.root.rotation.y = Math.atan2(P.x - p.x, P.z - p.z); const d = hyp(P.x - p.x, P.z - p.z); if ((p.near && d < p.near) || (p.life && p.t > p.life)) { this.flicker(.45); this.sound.play(d < 9 ? 'sting' : 'creak', { x: p.x, z: p.z }); p.rig.dispose(); return false; } return true; }
+  phantom1(p, dt) { const P = this.net ? this.close(p.x - this.shift, p.z) : this.player; p.t = (p.t || 0) + dt; if (p.still) return true; p.rig.po.atk = p.stare ? .12 : 0; p.rig.later(p.walk || 0, this.time); if (p.stare) { const dx = P.x - (p.x - this.shift), dz = P.z - p.z; p.rig.root.rotation.y = Math.atan2(dx, dz); return true; } if (p.look) p.rig.root.rotation.y = Math.atan2(P.x - p.x, P.z - p.z); const d = hyp(P.x - p.x, P.z - p.z); if ((p.near && d < p.near) || (p.life && p.t > p.life)) { this.flicker(.45); this.sound.play(d < 9 ? 'sting' : 'creak', { x: p.x, z: p.z }); p.rig.dispose(); return false; } return true; }
   control(dt) {
     const P = this.player, I = this.input, w = this.w, S = this.S, set = this.settings, inv = S.inv; const m = I.move(); const aiming = (I.aimHeld || this.aimT) && inv.cur && w.rel <= 0 && w.melee <= 0;
     if (I.take('aim')) this.aimT = !this.aimT; if (!inv.cur) this.aimT = false; w.ads = lerp(w.ads, aiming ? 1 : 0, ez(11, dt));

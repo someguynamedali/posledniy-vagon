@@ -2,8 +2,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MAT as M, dynGeo } from './gfx.js';
+import { FIN, TAPE, GOLD, HAZ, FUR, RUST, IRON, GUM } from './art.js';
 
-const STEEL = [.29, .295, .315], BLUE = [.2, .205, .23], BLACK = [.13, .13, .15], WOOD = [.66, .42, .27], SKIN = [.8, .61, .5], NAIL = [.9, .72, .64], GLOVE = [.42, .31, .235], COAT = [.36, .43, .47], CUFF = [.27, .32, .36], BRASS = [1, .8, .38], HOLE = [.03, .03, .03];
+const STEEL = [.29, .295, .315], BLUE = [.2, .205, .23], BLACK = [.13, .13, .15], WOOD = [.66, .42, .27], SKIN = [.8, .61, .5], NAIL = [.9, .72, .64], GLOVE = [.42, .31, .235], COAT = [.36, .43, .47], CUFF = [.27, .32, .36], BRASS = [1, .8, .38], HOLE = [.03, .03, .03], GRIP = [.3, .22, .18];
+const WEAR = { kind: 0 }; // купленная куртка узнаётся и по рукавам: ленты, канты, мех, накладки
 const D = Math.PI / 180, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 // Плавные ключевые кадры: [[t, v | [v…]], …]
 export function kf(t, K) { if (t <= K[0][0]) return K[0][1]; for (let i = 1; i < K.length; i++) if (t <= K[i][0]) { const a = K[i - 1], b = K[i]; let k = (t - a[0]) / (b[0] - a[0] || 1); k = k * k * (3 - 2 * k); return Array.isArray(a[1]) ? a[1].map((v, j) => v + (b[1][j] - v) * k) : a[1] + (b[1] - a[1]) * k; } return K[K.length - 1][1]; }
@@ -23,7 +25,14 @@ function hand(b, { hx, hz, y0 = 0, dy = .021, n = 4, a0 = 0, end = [285, 280, 27
   const w = P(wrist[2] ?? 26, wrist[0], y0 + wrist[1]), l = Math.hypot(...arm), a = arm.map(v => v / l), q = t => [w[0] + a[0] * t, w[1] + a[1] * t, w[2] + a[2] * t], back = q(-.012);
   b.tube(M.leather, GLOVE, [[(back[0] + P(35, .008, y0 - .03)[0]) / 2, (back[1] + y0 - .03) / 2, (back[2] + P(35, .008, y0 - .03)[2]) / 2], w, q(.03), q(.062)], [.025, .026, .0245, .027], { seg: 10, uvs: 7 }); b.tube(M.leather, GLOVE.map(v => v * .75), [q(.05), q(.062)], [.0285, .0285], { seg: 10, uvs: 7, round: false });
   b.tube(M.skin, SKIN, [q(.055), q(.085)], [.024, .025], { seg: 9, round: false }); b.tube(M.cloth, CUFF, [q(.076), q(.08), q(.105), q(.112)], [.031, .036, .037, .034], { seg: 11, uvs: 7, round: false });
-  const S = [], sr = []; for (let i = 0; i <= 9; i++) { const t = i / 9; S.push(q(.1 + t * len)); sr.push(.0345 + t * .024 + (i % 2 ? .0022 : -.0012) * (1 - t * .5)); } b.tube(M.cloth, COAT, S, sr, { seg: 11, uvs: 7, round: false });
+  const S = [], sr = []; for (let i = 0; i <= 9; i++) { const t = i / 9; S.push(q(.1 + t * len)); sr.push(.0345 + t * .024 + (i % 2 ? .0022 : -.0012) * (1 - t * .5)); } b.tube(WEAR.kind === 7 ? M.paint : M.cloth, WEAR.kind === 8 ? (x, y, z) => { const t = Math.hypot(x - w[0], y - w[1], z - w[2]); return COAT.map(v => v * (.78 + .28 * Math.abs(Math.sin(t * 62)))); } : COAT, S, WEAR.kind === 8 ? sr.map(v => v + .007) : sr, { seg: 11, uvs: 7, round: false }); cuff(b, q);
+}
+// Отделка рукава по листу референса: q(t) — точка на оси предплечья, t — метры от запястья
+function cuff(b, q) {
+  const K = WEAR.kind, ring = (m, c, a, z, r) => b.tube(m, c, [q(a), q(a + .003), q(z - .003), q(z)], [r - .003, r, r, r - .003], { seg: 11, uvs: 7, round: false }); if (!K) return;
+  if (K === 5) { ring(M.white, TAPE, .17, .195, .0395); ring(M.white, TAPE, .27, .295, .0455); } else if (K === 6) { ring(M.steel, GOLD, .118, .126, .038); ring(M.cloth, [.62, .13, .11], .134, .146, .0385); ring(M.steel, GOLD, .154, .162, .0385); }
+  else if (K === 7) { ring(M.paint, HAZ, .086, .13, .0385); ring(M.leather, GUM, .13, .137, .0395); } else if (K === 8) ring(M.cloth, (x, y, z) => FUR.map(v => v * (.8 + .3 * Math.abs(Math.sin(x * 310 + z * 270 + y * 190)))), .074, .118, .046);
+  else if (K === 9) { ring(M.rust, [.95, .8, .7], .125, .25, .047); ring(M.steel, IRON, .12, .132, .0485); ring(M.steel, IRON, .243, .255, .0495); ring(M.leather, [.3, .2, .14], .3, .322, .05); }
 }
 // Положение стержня в пространстве оружия: yv — куда смотрит указательный палец, zv — где тыльная сторона (центр ладони повёрнут на ~40°)
 const V3 = THREE.Vector3; function place(b, pos, yv, zv, mirror, o) { const y = new V3(...yv).normalize(), z = new V3(...zv).addScaledVector(y, -new V3(...zv).dot(y)).normalize(), x = new V3().crossVectors(y, z), m = new THREE.Matrix4().makeBasis(x, y, z), e = new THREE.Euler().setFromRotationMatrix(m, 'YXZ'), a = new V3(...(o.arm || [.2, -.5, .8])).applyMatrix4(m.clone().invert()); if (mirror) a.x = -a.x; b.group(...pos, e.y, e.x, e.z, q => hand(q, { ...o, arm: a.toArray() }), { mirror }); }
@@ -70,7 +79,7 @@ const BUILD = {
       b.cbox(M.white, HOLE, .0212, .0215, .02, .0015, .022, .092); b.cbox(M.steel, [.78, .77, .74], .0214, .0215, .034, .0016, .017, .058); b.cbox(M.white, HOLE, 0, -.0312, .025, .026, .0015, .09); b.tube(M.steel, BLUE, [[-.0225, -.012, .1], [-.026, -.014, .106]], .005, { seg: 7 }); for (const s of [-1, 1]) for (const z of [-.03, .14]) screw(b, s * .0215, -.021, z, s);
       guard(b, .078, .162, -.034, .034); trig(b, .118, -.034);
       b.ext(M.stock, WOOD, [[.17, .032], [.205, .02], [.235, .0115], [.29, .014], [.35, .017], [.545, .009], [.555, -.055], [.55, -.122], [.44, -.093], [.34, -.061], [.27, -.043], [.22, -.039], [.17, -.034]], -.0205, .0205, { bev: .0095, uvs: 1.6, edge: 1.12, smooth: true });
-      b.ext(M.leather, [.25, .17, .14], [[.547, .009], [.568, .007], [.576, -.055], [.572, -.125], [.55, -.122], [.555, -.055]], -.021, .021, { bev: .006, uvs: 3 });
+      b.ext(M.leather, GRIP.map(v => v * .8), [[.547, .009], [.568, .007], [.576, -.055], [.572, -.125], [.55, -.122], [.555, -.055]], -.021, .021, { bev: .006, uvs: 3 });
       for (let i = 0; i < 9; i++) for (const s of [-1, 1]) { b.at(s * .0203, -.016, .212 + i * .0075, 0, .5); b.cbox(M.stock, WOOD.map(v => v * .5), 0, 0, 0, .001, .036, .0018); b.end(); }
     });
     g.pump = g.group(); g.mesh('fore', b => { const S = []; for (let i = 0; i <= 18; i++) { const t = i / 18, e = i === 0 || i === 18; S.push([-.43 + t * .2, e ? .024 : i % 2 ? .0288 : .0312, e ? .024 : i % 2 ? .0288 : .0312, 0, -.004, 2.6]); } b.loft(M.stock, (x, y, z) => { const k = Math.hypot(x, y + .004) < .03 ? .62 : 1.06; return WOOD.map(v => v * k); }, S, { axis: 'z', seg: 14, uvs: 1.6 }); b.cbox(M.steel, BLUE, .019, .004, -.15, .004, .008, .18); b.cbox(M.steel, BLUE, -.019, .004, -.15, .004, .008, .18); }, g.pump);
@@ -89,7 +98,7 @@ const BUILD = {
       b.ext(M.steel, BLUE, [[-.4, .03], [-.392, .066], [-.384, .066], [-.376, .03]], -.002, .002); for (const s of [-1, 1]) b.ext(M.steel, BLUE, [[-.402, .03], [-.398, .07], [-.378, .07], [-.374, .03]], s * .012 - .0015, s * .012 + .0015); for (const s of [-1, 1]) b.cbox(M.steel, BLUE, s * .0085, .053, .07, .008, .02, .009);
       b.cbox(M.white, HOLE, .0212, .02, -.04, .001, .014, .13); guard(b, -.05, .038, -.03, .036); trig(b, .0, -.03);
       for (const s of [-1, 1]) b.tube(M.steel, BLUE, [[s * .0245, -.006, .12], [s * .026, .012, .15], [s * .026, .012, .33]], .0052, { seg: 7 }); b.tube(M.steel, BLUE, [[.026, .012, .33], [.026, -.03, .345], [.022, -.085, .345], [-.022, -.085, .345], [-.026, -.03, .345], [-.026, .012, .33]], .0062, { seg: 7 });
-      b.group(0, -.03, .066, 0, -.24, 0, q => { q.ext(M.leather, [.3, .22, .18], [[-.024, 0], [-.022, -.105], [.026, -.105], [.029, -.05], [.024, 0]], -.0165, .0165, { bev: .005, uvs: 3 }); for (const s of [-1, 1]) screw(q, s * .0165, -.055, .002, s); });
+      b.group(0, -.03, .066, 0, -.24, 0, q => { q.ext(M.leather, GRIP, [[-.024, 0], [-.022, -.105], [.026, -.105], [.029, -.05], [.024, 0]], -.0165, .0165, { bev: .005, uvs: 3 }); for (const s of [-1, 1]) screw(q, s * .0165, -.055, .002, s); });
     });
     g.bolt = g.mesh('bolt', b => { b.tube(M.steel, STEEL, [[.018, .02, -.09], [.042, .02, -.09]], .0045, { seg: 7 }); b.ball(M.steel, STEEL, .046, .02, -.09, .0085, .0085, .0085, { seg: 9, rows: 5 }); });
     const mag = b => { b.ext(M.steel, STEEL, [[-.146, -.04], [-.15, -.1], [-.162, -.16], [-.18, -.215], [-.142, -.228], [-.121, -.168], [-.108, -.104], [-.104, -.04]], -.0135, .0135, { bev: .0035, uvs: 4 }); for (const s of [-1, 1]) b.ext(M.steel, BLUE, [[-.13, -.075], [-.136, -.12], [-.15, -.175], [-.143, -.177], [-.129, -.122], [-.123, -.076]], s * .0135 - .001, s * .0135 + .001); };
@@ -124,6 +133,33 @@ const BUILD = {
   },
 };
 
+// ---------- Отделка ----------
+// Цвета берутся из FIN (art.js), материалы и накладные детали — отсюда. Детали лежат на боках: место для них у каждого оружия своё
+const SITE = {
+  pistol: { side: ['slide', .0169, -.155, .046, .0262, .013], low: ['body', -.135, -.07, -.0165], tail: ['body', [0, -.012, .064, -.2], .0174, -.056, .003, .0115] },
+  shotgun: { side: ['body', .0216, -.05, .145, .0035, .0125], low: ['body', -.6, -.47, -.0215], tail: ['body', null, .0206, -.047, .43, .021] },
+  smg: { side: ['body', .0211, -.175, .085, .0035, .0125], low: ['body', -.41, -.25, -.0145], tail: ['body', [0, -.03, .066, -.24], .0167, -.055, .002, .0115] },
+  rifle: { side: ['body', .0206, -.56, -.13, -.0075, .0135], low: ['body', -.57, -.42, -.0235], tail: ['body', null, .0206, -.043, .37, .0175] },
+};
+const SKN = [null, { [M.steel]: M.paint, [M.stock]: M.paint }, { [M.steel]: M.paint, [M.stock]: M.paint }, { [M.stock]: M.paint }, {}, { [M.steel]: M.dirt, [M.stock]: M.dirt }, { [M.stock]: M.cloth }];
+const HORN = [[0, 1], [0, 0], [-.35, -.85], [-1.05, -1.15], [-1.6, -.6], [-1.4, .1], [-.85, .15], [-.75, -.3]];
+function deco(b, k, n, i, c) {
+  const { side: [sm, x, z0, z1, y, h], low, tail } = SITE[k], len = z1 - z0, E = { seg: 4, round: false }, both = f => { for (const s of [-1, 1]) f(s, (u, v, o = 0) => [s * (x + .0004 + o), y + v, s < 0 ? z0 + u * len : z1 - u * len]); };
+  const bar = (s, m, t, v, w, a = 0, e = 1, o) => { const u = s < 0 ? z0 + (a + e) / 2 * len : z1 - (a + e) / 2 * len; b.cbox(m, t, s * (x + .0003), y + v, u, .001, w, (e - a) * len, o); };
+  const rear = f => { if (n !== tail[0]) return; const [, g, tx, ty, tz, r] = tail, go = b => { for (const s of [-1, 1]) f(b, s, (u, v, o = 0) => [s * (tx + .0004 + o), ty + v * r, tz + (s < 0 ? u : -u) * r], r, tx, ty, tz); }; if (g) b.group(g[0], g[1], g[2], 0, g[3], 0, go); else go(b); };
+  const horns = (b, at, k, u0, v0) => { for (const m of [-1, 1]) b.tube(M.white, c.a, HORN.map(([u, v]) => at(u0 + m * u * k[0], v0 - v * k[1])), k[2], E); };
+  if (i === 1) { if (n === sm) both((s, at) => { bar(s, M.paint, c.a, h * .1, h * .34); bar(s, M.paint, [.6, .16, .13], -h * .33, h * .16); const w = h * 1.9 / len, u = .3, q = (uu, v, a, e) => { const p = at(u + uu * w, v, .0016); b.cbox(M.white, HOLE, p[0], p[1], p[2], .0006, e * h, a * h); }; const p = at(u, 0); b.cbox(M.paint, c.a, p[0], p[1], p[2], .0026, h * 1.12, h * 1.9); q(-.28, .18 * h, .13, .4); q(-.16, -.03 * h, .5, .13); q(-.02, 0, .13, .8); q(.24, 0, .15, .8); }); }
+  if (i === 2) { if (n === sm) both((s, at) => { const N = Math.max(4, Math.round(len / (h * 2.1))); for (let j = 0; j < N; j++) { const u = (j + .15) / N, w = .42 / N, d = .3 / N, q = [at(u, -h * .55), at(u + w, -h * .55), at(u + w + d, h * .55), at(u + d, h * .55)].map(p => [p[2], p[1]]); b.ext(M.paint, [.11, .11, .12], q, s > 0 ? x : -x - .0009, s > 0 ? x + .0009 : -x); } const p = at(.96, h * .2); b.cyl(M.leather, GUM, s > 0 ? p[0] : p[0] - .003, p[1], p[2], h * .42, .003, { axis: 'x', seg: 9 }); b.cyl(M.white, c.a, s > 0 ? p[0] + .002 : p[0] - .0042, p[1], p[2], h * .28, .0022, { axis: 'x', seg: 8, em: 2.2 }); }); }
+  if (i === 3) { if (n === sm) both((s, at) => { b.tube(M.white, c.a, [at(0, 0), at(.17, h * .3), at(.3, -h * .2), at(.5, h * .22), at(.72, -h * .12), at(1, .1 * h)], h * .055, { ...E, em: 1.1 }); for (const [u, v, a, e] of [[.17, .3, .25, .62], [.3, -.2, .37, -.6], [.5, .22, .57, .6], [.72, -.12, .78, -.55]]) b.tube(M.white, c.a, [at(u, v * h), at(a, e * h)], [h * .05, h * .02], { ...E, em: 1.1 }); }); if (n === low[0]) for (let j = 0; j < 7; j++) { const z = low[1] + (low[2] - low[1]) * (j + .5) / 7, d = [.022, .012, .03, .015, .025, .01, .018][j]; b.cyl(M.white, [.8, .93, 1], (j % 2 ? .003 : -.003), low[3] - d, z, .0004, d + .004, { seg: 5, r2: .0042, em: .12 }); } }
+  if (i === 4) { if (n === sm) both((s, at) => { for (const v of [-.52, .52]) bar(s, M.steel, c.b, v * h, h * .07); const N = Math.max(3, Math.round(len / .032)), P = []; for (let j = 0; j <= N * 4; j++) P.push(at(.02 + .96 * j / N / 4, Math.sin(j * Math.PI / 2) * h * .27)); b.tube(M.steel, c.b, P, h * .05, E); }); rear((b, s, at, r, tx, ty, tz) => { const a = s > 0 ? tx - .001 : -tx - .0014, cy = (m, t, q, o) => b.cyl(m, t, s > 0 ? tx - .001 : -tx - o + .001, ty, tz, q * r, o, { axis: 'x', seg: 14 }); cy(M.steel, c.a, 1, .003); cy(M.steel, c.b, .74, .0036); cy(M.steel, c.a, .26, .005); for (let j = 0; j < 4; j++) { const g = j * Math.PI / 4; b.tube(M.steel, c.a, [at(Math.cos(g) * .8, Math.sin(g) * .8, .0034), at(-Math.cos(g) * .8, -Math.sin(g) * .8, .0034)], r * .07, E); } }); }
+  if (i === 5) { const hot = [[1, .32, .05], [1, .8, .3]], crack = (b, L) => L.forEach(P => { b.tube(M.white, hot[0], P, h * .1, { ...E, em: 1.5 }); }); if (n === sm) both((s, at) => { const L = [[0, .1], [.16, -.3], [.3, .28], [.52, -.18], [.7, .3], [.96, -.1]], p = (u, v) => at(u, v * h); crack(b, [L.map(q => p(...q)), [p(.3, .28), p(.25, .62)], [p(.52, -.18), p(.6, -.62)], [p(.7, .3), p(.78, .6)]]); b.tube(M.white, hot[1], L.slice(1, 5).map(q => { const a = p(...q); a[0] += s * h * .07; return a; }), h * .045, { ...E, em: 2.4 }); }); rear((b, s, at) => crack(b, [[at(-1.4, .7), at(-.6, -.2), at(.2, .5), at(1.2, -.7)], [at(.2, .5), at(.5, 1.2)]])); }
+  if (i === 6) { if (n === sm) both((s, at) => { bar(s, M.cloth, [.7, .13, .12], 0, h * 1.15); for (const v of [-.62, .62]) bar(s, M.white, c.a, v * h, h * .09); const N = Math.max(3, Math.round(len / (h * 3.4))); for (let j = 0; j < N; j++) horns(b, (u, v) => at(u, v, .0008), [h * .72 / len, h * .34, h * .062], (j + .5) / N, h * .02); }); rear((b, s, at, r) => horns(b, at, [.72, .72, r * .1], 0, 0)); }
+}
+// Одна деталь оружия в отделке i. Краски подменяются только на время сборки
+const ROLE = [[STEEL, 's'], [BLUE, 'b'], [WOOD, 'w'], [GRIP, 'l']], put = (to, v) => v.forEach((x, i) => { to[i] = x; });
+const shape = (f, k, n, i) => { const c = FIN[i] || FIN[0], re = SKN[i]; for (const [a, r] of ROLE) put(a, c[r]); try { return dynGeo(b => { if (re) { const v = b.vert; b.vert = (p, q, u, w, m, t, e, g) => v.call(b, p, q, u, w, re[m] ?? m, t, e, g); } f(b); if (re) delete b.vert; if (i && SITE[k]) deco(b, k, n, i, c); }); } finally { for (const [a, r] of ROLE) put(a, FIN[0][r]); } };
+export const GUNS = ['pistol', 'shotgun', 'smg', 'rifle'];
+
 // Оптика у глаза: мир виден в круге во весь экран, вокруг темно. Рисуется первой, поэтому закрытое ею видеочип не считает.
 // Место и размер заданы прямо на экране: круг всегда вокруг точки прицела
 export class Scope {
@@ -149,18 +185,19 @@ export class Weapons {
     this.case = new THREE.Mesh(dynGeo(b => { b.cyl(M.steel, BRASS, 0, 0, -.018, .0065, .034, { axis: 'z', seg: 8 }); }), mat); this.case.visible = false; view.add(this.case); this.cv = [0, 0, 0]; this.ct = 0;
   }
   // Руки и рукава под выбранную внешность: q — { skin, coat, plain }. Пересобираются только кисти, оружие остаётся прежним
+  // kind — покрой купленной куртки, guns — отделка четырёх видов оружия
   dress(q) {
-    const key = [...q.skin, ...q.coat].join(); if (key === (this.worn ||= [...SKIN, ...COAT].join())) return; this.worn = key; const put = (to, v) => v.forEach((x, i) => { to[i] = x; });
+    const key = [...q.skin, ...q.coat, q.kind || 0].join(), all = key !== (this.worn ||= [...SKIN, ...COAT, 0].join()), fin = this.fin ||= {}; this.worn = key; WEAR.kind = q.kind || 0;
     put(NAIL, q.skin.map((v, i) => Math.min(1, v * [1.125, 1.18, 1.28][i]))); put(SKIN, q.skin); put(COAT, q.coat); put(CUFF, q.plain ? [.27, .32, .36] : q.coat.map(v => v * .75));
-    for (const k in this.g) this.g[k].root.traverse(m => { if (m.isMesh && /^(lh|rh|hold|rack|rb)$/.test(m.name)) { m.geometry.dispose(); m.geometry = dynGeo(m.userData.f); } });
+    for (const k in this.g) { const i = q.guns?.[GUNS.indexOf(k)] || 0, was = fin[k] || 0; fin[k] = i; this.g[k].root.traverse(m => { if (!m.isMesh || !(i !== was && !/^(lh|rh|rack|rb)$/.test(m.name) || all && /^(lh|rh|hold|rack|rb)$/.test(m.name))) return; m.geometry.dispose(); m.geometry = shape(m.userData.f, k, m.name, i); }); }
   }
   // Оружие в руках напарника: ствол смотрит вдоль −z, рукоять у начала координат
-  held(k) { return (this.hg ||= {})[k] ||= this.bare(k); }
+  held(k, i = 0) { return (this.hg ||= {})[k + i] ||= this.bare(k, i); }
   // То же издали: вершины сдвинуты к сетке 2 см, исчезнувшие треугольники выброшены. Полная модель весит больше, чем вся дальняя фигура
-  far(k) { return (this.fg ||= {})[k] ||= rough(this.held(k), .02); }
-  bare(k) { const root = this.g[k].root, L = []; root.updateWorldMatrix(true, true); const inv = root.matrixWorld.clone().invert(); root.traverse(m => { if (!m.isMesh || /^(lh|rh|hold|rack|rb)$/.test(m.name)) return; const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); L.push(g); }); const g = mergeGeometries(L); g.computeBoundingSphere(); return g; }
+  far(k, i = 0) { return (this.fg ||= {})[k + i] ||= rough(this.held(k, i), .02); }
+  bare(k, i = 0) { const root = this.g[k].root, L = []; root.updateWorldMatrix(true, true); const inv = root.matrixWorld.clone().invert(); root.traverse(m => { if (!m.isMesh || /^(lh|rh|hold|rack|rb)$/.test(m.name)) return; const g = shape(m.userData.f, k, m.name, i); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); L.push(g); }); const g = mergeGeometries(L); g.computeBoundingSphere(); return g; }
   // Та же модель без рук, лежащая на боку, — для предмета, который можно подобрать
-  pickup(k) { const root = this.g[k].root, L = []; root.updateWorldMatrix(true, true); const inv = root.matrixWorld.clone().invert(); root.traverse(m => { if (!m.isMesh || /^(lh|rh|hold|rack|rb|lamp)$/.test(m.name)) return; const g = m.geometry.clone(); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); L.push(g); }); const g = mergeGeometries(L); g.rotateZ(Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox; g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); g.computeBoundingSphere(); return g; }
+  pickup(k) { const root = this.g[k].root, L = []; root.updateWorldMatrix(true, true); const inv = root.matrixWorld.clone().invert(); root.traverse(m => { if (!m.isMesh || /^(lh|rh|hold|rack|rb|lamp)$/.test(m.name)) return; const g = shape(m.userData.f, k, m.name, 0); g.applyMatrix4(inv.clone().multiply(m.matrixWorld)); L.push(g); }); const g = mergeGeometries(L); g.rotateZ(Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox; g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2); g.computeBoundingSphere(); return g; }
   // Поза на текущий кадр. s: { cur, rel (0…1 или -1), first, last, kick, since — секунд после выстрела, empty, pumpT }
   update(dt, s) {
     const g = this.g[s.cur], out = this.out; out.p = out.p0; out.r = out.r0; out.p.fill(0); out.r.fill(0); if (!g) return out; const t = s.rel, R = t >= 0;

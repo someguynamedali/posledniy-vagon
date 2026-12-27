@@ -43,7 +43,7 @@ export class Atmo {
     const g = this.g, S = g.S, P = g.player, f = S.f, L = g.level, n = S.ch, have = f.fuel + S.inv.cans; if (this.ph) { const p = this.ph; p.x += p.vx * dt; p.rig.advance(Math.abs(p.vx) * dt, Math.abs(p.vx)); p.walk = Math.abs(p.vx); p.rig.root.position.x = p.x; if (Math.abs(p.x - p.x0) > 13 || g.ride) { this.ph = null; g.phantoms = g.phantoms.filter(q => q !== p || (p.rig.dispose(), false)); } }
     // Дверь, которую игрок уже открывал, закрыта снова. Проверяется в тишине, пока её не видно
     if (f.shut && !f.shutSeen) { const d = L.doors[f.shut]; if (d && !d.open && Math.hypot(d.pos.x - P.x, d.pos.z - P.z) < 3.4) { f.shutSeen = 1; g.say('Вы', 'Я оставлял её открытой.', 2.2); } }
-    if (g.ch.run) return; // в рейсе свои события: src/run/road.js
+    if (g.ch.run || g.net?.client) return; // в рейсе свои события: src/run/road.js; гостю события присылает хозяин
     if (g.ride) { const Q = g.ride, l = Q.in && Q.ok && Q.d == null && this.calm > 5 && !this.did('b' + n) && g.banter(); if (l) { this.mark('b' + n); for (const [w, t] of l) g.say(w, t); } return; }
     if (g.ch.noTrain || !calm || this.calm < 7 || this.gap > 0 || f.ready) return;
     const td = Math.hypot(P.x - TRAIN.x, P.z - TRAIN.z);
