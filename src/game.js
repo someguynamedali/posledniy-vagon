@@ -30,7 +30,8 @@ export const hyp = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z); // Math.hy
 export const ez = (r, dt) => 1 - Math.pow(Math.max(0, 1 - r / 60), dt * 60);
 const OCC = c => c.occ, WALL = c => c.occ && c.tag !== 'door', STEP = .05;
 // Чьи фигуры понадобятся в главе: они собираются во время титра. Кого в списке нет, того соберут при первом появлении
-const CAST = { 1: 'w r', 2: 'w r z lida c', 3: 'w r l z s k lida egor c', 4: 'w r l p g s d lida egor vera c', 5: 'w r l p g s d k lida egor vera c', 6: 'w r l p g f d lida egor vera c', 7: 'w r l p g s f d k lida egor vera', 11: 'w r step', 21: 'w r z', 22: 'w r g egor', 31: 'w r l z', 32: 'w r l z s', 41: 'w r l p g s', 42: 'w r p f zah', 45: 'w r hero lida egor vera', 51: 'w r l p z s f k tim', 52: 'w r l', 61: 'w r p z g s', 62: 'w r f k', 71: 'w r l p z g s f kos', 72: 'k hero step' };
+// Там, где за игроком гонится Смотритель, никто не держит за ноги и не плюётся: вязкий шаг и погоня вместе — верная смерть
+const CAST = { 1: 'w r', 2: 'w r z lida c', 3: 'w r l z s k lida egor c', 4: 'w r l p g s d lida egor vera c', 5: 'w r l p g d k lida egor vera c', 6: 'w r l p g f d lida egor vera c', 7: 'w r l p g f d k lida egor vera', 11: 'w r step', 21: 'w r z', 22: 'w r g egor', 31: 'w r l z', 32: 'w r l z s', 41: 'w r l p g s', 42: 'w r p f zah', 45: 'w r hero lida egor vera', 51: 'w r l p z s f k tim', 52: 'w r l', 61: 'w r p z g s', 62: 'w r f k', 71: 'w r l p z g s f kos', 72: 'k hero step' };
 // later — тихое сохранение: снимок мира берётся сразу, а на диск уходит чуть позже и один раз, сколько бы их ни было подряд
 export const store = {
   mem: {}, ok: true, wait: new Map(), timer: 0, writes: 0,
