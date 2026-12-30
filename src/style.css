@@ -3,9 +3,10 @@
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font:16px/1.4 "Roboto Condensed","sans-serif-condensed","Arial Narrow",Arial,sans-serif;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;position:fixed;inset:0}
 #gl{position:fixed;inset:0;width:100%;height:100%;display:block;background:#0a1013}
-#grade,#lowhp,#hurt{position:fixed;inset:0;pointer-events:none}
+#grade,#lowhp,#hurt,#tar{position:fixed;inset:0;pointer-events:none}
 #grade{background:radial-gradient(ellipse at center,transparent 58%,rgba(2,5,7,.55))}.lite #grade{display:none}
 #lowhp{opacity:0;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,10,0,.75));transition:opacity .4s}
+#tar{opacity:0;transition:opacity .25s;background:radial-gradient(circle at 8% 104%,rgba(12,9,7,.96) 0 13%,transparent 17%),radial-gradient(circle at 26% 108%,rgba(16,11,8,.95) 0 11%,transparent 15%),radial-gradient(circle at 93% 103%,rgba(12,9,7,.96) 0 14%,transparent 18%),radial-gradient(circle at 74% 107%,rgba(16,11,8,.94) 0 9%,transparent 13%),radial-gradient(ellipse at center,transparent 52%,rgba(14,10,6,.8))}#tar.on{opacity:1}
 #hurt{opacity:0;background:radial-gradient(ellipse at center,rgba(160,20,5,.12) 30%,rgba(170,20,5,.85))}
 #hud,#touch{position:fixed;inset:0;visibility:hidden}#hud{pointer-events:none;text-shadow:0 1px 3px #000,0 0 8px rgba(0,0,0,.6)}
 .playing #hud{visibility:visible}.playing.touch #touch{visibility:visible}

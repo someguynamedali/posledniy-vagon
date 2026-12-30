@@ -56,7 +56,7 @@ export const TASKS = {
 // Условия станции. Каждое меняет поведение игрока: где стрелять, когда заводить, сколько брать
 export const COND = { pack: 'держатся стаями', echo: 'идут на выстрелы', keen: 'замечают издалека', rush: 'при запуске нападают разом', trap: 'у добычи засада', roam: 'бродят по всей станции', bare: 'патронов почти нет' };
 export const cond = (nd, k) => !!nd.cond?.includes(k);
-export const FOES = { w: 'Бродяги', r: 'Бегуны', l: 'Слухачи', p: 'Панцирники', k: 'Смотритель' };
+export const FOES = { w: 'Бродяги', r: 'Бегуны', l: 'Слухачи', p: 'Панцирники', k: 'Смотритель', z: 'Ползуны', g: 'Кочегары', s: 'Мазутники', f: 'Стылые', d: 'Дикторы' };
 
 // ---------- Вагоны ----------
 export const MAXW = 3;
@@ -101,7 +101,9 @@ function make(run, r, i, q) {
   o.wx = under ? 'clear' : r.by(['clear', 'fog', 'rain', 'snow', 'storm'], w => ({ clear: 4, fog: 2.2, rain: 2, snow: 1.6, storm: t > 0 ? 1.2 : 0 }[w]) * (run.wx === w && w !== 'clear' ? .35 : 1)); if (o.wx === 'snow' && LOOPS[o.type] === 'forest') o.loop = 'snow';
   // Кто встретится: набор меняется от станции к станции, здоровье врагов не растёт никогда
   const calm = T.p === 'calm'; if (calm) o.risk = 0; const pool = ['w']; if (t >= 1 || o.risk > 1) pool.push('r'); if (t >= 2) pool.push('l'); if (t >= 3) pool.push('p'); let foes = [];
-  if (o.risk > 0) { const n = Math.min(pool.length, o.risk > 1 ? 2 + (t > 3 || t > 2 && r.ok(.5) ? 1 : 0) : r.ok(.45) ? 2 : 1); foes = r.mix(pool).slice(0, n); if (t > 2 && o.risk > 1 && !foes.includes('r') && !foes.includes('l')) foes[foes.length - 1] = r.pick(['r', 'l']); if (o.task === 'quiet' && !foes.includes('l')) foes[0] = 'l'; if (o.task === 'hunt') foes = [...foes.filter(f => f !== 'p').slice(0, 1), 'k']; if (foes.every(f => f === 'l' || f === 'k')) foes.unshift('w'); }
+  if (o.risk > 0) { const n = Math.min(pool.length, o.risk > 1 ? 2 + (t > 3 || t > 2 && r.ok(.5) ? 1 : 0) : r.ok(.45) ? 2 : 1); foes = r.mix(pool).slice(0, n); if (t > 2 && o.risk > 1 && !foes.includes('r') && !foes.includes('l')) foes[foes.length - 1] = r.pick(['r', 'l']); if (o.task === 'quiet' && !foes.includes('l')) foes[0] = 'l'; if (o.task === 'hunt') foes = [...foes.filter(f => f !== 'p').slice(0, 1), 'k']; if (foes.every(f => f === 'l' || f === 'k')) foes.unshift('w');
+    // Новые враги добавляются отдельным жребием, поэтому прежние станции выпадают так же, как раньше. Разных видов на остановке не больше трёх, не считая Смотрителя
+    if (i > 2 && o.task !== 'hunt') { const x = dice(run.seed, 'foe', i, o.kind), Q = ['z', ...(i > 4 ? ['g', 's'] : []), ...(i > 7 ? ['f'] : []), ...(i > 10 ? ['d'] : [])].filter(f => o.task !== 'quiet' || f !== 'g' && f !== 'd'), W = f => (run.foe?.includes(f) ? .4 : 1.2) * (f === 'f' && o.wx === 'snow' ? 3 : 1); const put = () => { const f = x.by(Q, W); if (foes.includes(f)) return; const w = foes.indexOf('w'); if (foes.length < 3) foes.push(f); else foes[w >= 0 ? w : foes.length - 1] = f; }; if (x.ok([0, .5, .7, .85][o.risk])) { put(); if (o.risk > 1 && t > 2 && x.ok(.45)) put(); } } }
   // Чем дальше, тем больше условий сходится на одной станции: сложнее не толпа, а сочетание
   const nc = o.risk > 1 ? [0, 0, 1, 1, 2, 2][t] + (o.risk > 2 && i > 27 ? 1 : 0) : o.risk && t > 3 ? 1 : 0, soft = ['quiet', 'hunt'].includes(o.task); o.cond = r.mix(Object.keys(COND).filter(k => !(soft && (k === 'echo' || k === 'rush')) && !(o.task === 'siren' && k === 'echo'))).slice(0, nc);
   o.foes = foes; o.pow = o.task === 'power' ? 'task' : calm ? 'on' : r.by(['on', 'off'], w => w === 'on' ? 3 : o.risk); return o;
@@ -133,8 +135,8 @@ export function enter(run, o) {
   run.node.gun = nx && run.idx >= at && (o.loot > 1 || run.idx > at + 1) ? nx : '';
   if (['rescue', 'signal', 'camp'].includes(o.task)) run.node.guest = meet(run, dice(run.node.seed, 'who'));
   // Записки не повторяются, пока не кончатся
-  { const r = dice(run.node.seed, 'lore'), n = 26, L = [...Array(n).keys()].filter(i => !run.reads.includes(i)); run.node.lore = r.ok(.75) ? r.pick(L.length ? L : [...Array(n).keys()]) : null; if (run.node.lore != null) run.reads = [...run.reads, run.node.lore].slice(-22); }
-  run.way = null; run.opts = offers(run); run.node.cans = cansFor(run); return run;
+  { const r = dice(run.node.seed, 'lore'), n = 28, L = [...Array(n).keys()].filter(i => !run.reads.includes(i)); run.node.lore = r.ok(.75) ? r.pick(L.length ? L : [...Array(n).keys()]) : null; if (run.node.lore != null) run.reads = [...run.reads, run.node.lore].slice(-22); }
+  run.foe = o.foes.filter(f => 'zgsfd'.includes(f)); run.way = null; run.opts = offers(run); run.node.cans = cansFor(run); return run;
 }
 // Отправление: топливо списано, станция выбрана. Километры и остановка засчитываются по прибытии
 export function depart(run) { const o = run.opts[run.way]; if (!o) return null; run.tank = Math.max(0, run.tank - cost(run, o.km)); run.wag = consist(run); run.hook = ''; run.drop = -1; return enter(run, o); }
@@ -147,12 +149,12 @@ export function loot(nd, r) {
 }
 // Чем дальше, тем реже простые бродяги. Кого расставить: общий вес ограничен, поэтому двадцатая станция отличается составом, а не толпой
 export function squad(nd, i, r) {
-  const t = tier(i), W = { w: 1, r: 1.4, l: 1.5, p: 2.2 }, F = nd.foes.filter(f => f !== 'k'); if (!F.length || !nd.risk) return []; let b = [0, 2, 4, 5.6][nd.risk] + Math.min(1.6, t * .4) - (cond(nd, 'trap') ? 1.6 : 0); const H = { w: Math.max(.6, 3 - .5 * t), r: 2, l: 1.5 + .15 * t, p: .8 + .15 * t }; const out = [], cap = nd.risk > 2 ? 7 : nd.risk > 1 ? 6 : 3; let p = 0;
-  while (b > .8 && out.length < cap) { const L = F.filter(f => W[f] <= b + .3 && !(f === 'p' && p >= 2)); if (!L.length) break; const f = r.by(L, f => H[f]); if (f === 'p') p++; out.push(f); b -= W[f]; } return out;
+  const t = tier(i), W = { w: 1, r: 1.4, l: 1.5, p: 2.2, z: 1.2, g: 1.5, s: 1.6, f: 1.8, d: 1.7 }, F = nd.foes.filter(f => f !== 'k'); if (!F.length || !nd.risk) return []; let b = [0, 2, 4, 5.6][nd.risk] + Math.min(1.6, t * .4) - (cond(nd, 'trap') ? 1.6 : 0); const H = { w: Math.max(.6, 3 - .5 * t), r: 2, l: 1.5 + .15 * t, p: .8 + .15 * t, z: 1.7, g: 1.3, s: 1.3, f: 1.1, d: 1 }; const out = [], cap = nd.risk > 2 ? 7 : nd.risk > 1 ? 6 : 3; let p = 0;
+  while (b > .8 && out.length < cap) { const L = F.filter(f => W[f] <= b + .3 && !(f === 'p' && p >= 2) && !(f === 'd' && out.includes('d')) && !('gsf'.includes(f) && out.filter(q => q === f).length > 1)); if (!L.length) break; const f = r.by(L, f => H[f]); if (f === 'p') p++; out.push(f); b -= W[f]; } return out;
 }
 export function waves(nd, i, r) {
   const t = tier(i), F = nd.foes.filter(f => f !== 'k' && f !== 'l'), n = nd.risk ? Math.min(7, [0, 2, 4, 5][nd.risk] + (nd.task === 'defend' ? 2 : 0) + (t > 2 ? 1 : 0)) : 0; if (!F.length) F.push('w'); const out = []; let p = 0, at = 0;
   // Число нападающих то же, но дальше по дороге они приходят по двое и по трое с разных сторон
   const g = n ? Math.min(3, (nd.risk > 1 && t > 2 ? 2 : 1) + (cond(nd, 'rush') ? 1 : 0)) : 1, m = Math.ceil(n / g);
-  for (let k = 0; k < n; k++) { let f = r.by(F, f => ({ w: Math.max(.8, 3 - .5 * t), r: 2, p: .7 }[f])); if (f === 'p' && p++) f = 'w'; if (k % g === 0) at = Math.round(6 + k / g * 78 / m + r.i(0, 5)); else at++; out.push([at, f]); } return out;
+  for (let k = 0; k < n; k++) { let f = r.by(F, f => ({ w: Math.max(.8, 3 - .5 * t), r: 2, p: .7, z: 1.5, g: 1.1, s: 1, f: .8, d: .5 }[f])); if ((f === 'p' || f === 'd') && p++) f = 'w'; if (k % g === 0) at = Math.round(6 + k / g * 78 / m + r.i(0, 5)); else at++; out.push([at, f]); } return out;
 }

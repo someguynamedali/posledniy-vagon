@@ -12,7 +12,7 @@ export const MAX = 6; // вместе с хозяином. Решает толь
 export const COOP = 'last-wagon-coop-1', CAMP = 'last-wagon-coop-camp-1', RATE = 1 / 12, DOWN = 60, REVIVE = 40;
 const KEYS = ['player', 'w', 'ui', 'input', 'reading', 'dead', 'dmgDir', 'throwCd', 'boxCd', 'hold', 'useL', 'useT', 'hurtT', 'onNote', 'shake'], PF = ['slept', 'box', 'wst', 'wmed', 'wtea', 'wgun'];
 // Звуки, которые слышит только сам игрок, и звуки, которые каждый телефон создаёт сам
-const OWN = new Set(['pistol', 'shotgun', 'smg', 'rifle', 'step', 'stepG', 'stepM', 'stepT', 'mag', 'slide', 'pump', 'empty', 'swing', 'heal', 'hurt', 'tick', 'pick', 'paper', 'thump', 'flare', 'sting', 'clank', 'locked']), LOCAL = new Set(['step', 'joint']);
+const OWN = new Set(['pistol', 'shotgun', 'smg', 'rifle', 'step', 'stepG', 'stepM', 'stepT', 'mag', 'slide', 'pump', 'empty', 'swing', 'heal', 'hurt', 'tick', 'pick', 'paper', 'thump', 'flare', 'sting', 'clank', 'locked']), LOCAL = new Set(['step', 'joint', 'scrape', 'ice']);
 // Места в проходе вагонов: там всегда свободно. Каждому своё, чтобы шестеро не появились в одной точке
 const SPOTS = [[-13.8, 9.9], [-15.2, 9.7], [-16.6, 9.9], [-18, 9.7], [-19.4, 9.9], [-20.8, 9.7], [-22.2, 9.9], [-23.6, 9.7], [-12.4, 9.7], [-11, 9.9]], HOLD = 60000;
 // Насколько крепче враги, когда играют 1, 2 … 6 человек. Одновременно на экране их больше не становится: это предел слабых телефонов
@@ -27,7 +27,7 @@ const people = L => L.length < 2 ? L[0] || '' : L.slice(0, -1).join(', ') + ' и
 
 export class Host extends Party {
   constructor(app, me, max = MAX) {
-    super(app); this.max = max; this.playing = this.live = false; this.last = {}; this.dyn = new Map(); this.en = new Map(); this.nid = 0; this.n = 0; this.acc = 0; this.snd = []; this.clips = []; this.puffs = []; this.actor = null; this.local = 0; this.dirtyAll = 0; this.over = 0; this.vote = null; this.saved = {}; this.kt = new Map(); this.uid = 0; this.stat = { snap: 0, max: 0 }; this.frozen = false;
+    super(app); this.max = max; this.playing = this.live = false; this.last = {}; this.dyn = new Map(); this.en = new Map(); this.nid = 0; this.n = 0; this.acc = 0; this.snd = []; this.clips = []; this.puffs = []; this.lobs = []; this.actor = null; this.local = 0; this.dirtyAll = 0; this.over = 0; this.vote = null; this.saved = {}; this.kt = new Map(); this.uid = 0; this.stat = { snap: 0, max: 0 }; this.frozen = false;
     this.host = { k: 0, id: 0, token: me.token, name: me.name || 'Машинист', look: me.look, on: true, ready: true, P: this.game.player, pf: {}, left: 0 }; this.all = [this.host]; this.cur = this.host; this.fc = this.host; this.by = {}; this.patch();
   }
   get client() { return false; } get mine() { return this.cur === this.host; } get remote() { return this.cur !== this.host; }
@@ -46,11 +46,13 @@ export class Host extends Party {
   folk() { const L = this.fl ||= []; L.length = 0; for (const c of this.all) if (this.up(c)) L.push(c.P); return L; }
   target(e) { const g = this.game, t = e.tg; if (t && this.up(t) && g.time < e.tgT) return t.P; let b = null, bd = 1e9; for (const c of this.all) if (this.up(c)) { const d = hyp(c.P.x - e.x, c.P.z - e.z) * (c === t ? .7 : 1) + (c.safe > g.time ? 40 : 0); if (d < bd) { bd = d; b = c; } } e.tg = b; e.tgT = g.time + .5; return b ? b.P : this.host.P; }
   hurt(P, n, e) { const c = this.all.find(c => c.P === P); if (c && this.up(c) && !(c.safe > this.game.time)) this.with(c, c, () => this.game.hurtPlayer(n, e)); }
+  slow(P, k, t) { const c = this.all.find(c => c.P === P); if (!c || !this.up(c) || c.safe > this.game.time) return; if (c !== this.host) return this.to(c, { t: 'slow', k, s: t }); P.slowK = P.slowT > 0 ? Math.min(P.slowK, k) : k; P.slowT = Math.max(P.slowT || 0, t); UI.prototype.tar.call(this.ui, true); }
+  lob(q) { if (this.playing && this.live && this.lobs.length < 8) this.lobs.push([cm(q.x), cm(q.y), cm(q.z), cm(q.vx), cm(q.vy), cm(q.vz)]); } // летящий мазут гость рисует сам, попадание решает хозяин
   // Сложность считается по тем, кто сейчас действительно в игре: не по местам в комнате и не по отключившимся
   get crew() { let n = 0; for (const c of this.all) if (c.on) n++; return Math.max(1, n); }
   get tough() { return TOUGH[Math.min(6, this.crew)]; }
   // Втроём и больше: нападающих прибавляется, но приходят они по очереди. Вдвоём волны прежние
-  more(W) { const n = Math.round(W.length * .15 * (this.crew - 2)); if (n < 1) return W; const L = W.map(q => [...q]); for (let i = 0; i < n; i++) { const a = W[Math.floor((i + .5) * W.length / n)]; L.push([Math.min(96, a[0] + 5), a[1] === 'p' ? 'w' : a[1]]); } return L.sort((a, b) => a[0] - b[0]); }
+  more(W) { const n = Math.round(W.length * .15 * (this.crew - 2)); if (n < 1) return W; const L = W.map(q => [...q]); for (let i = 0; i < n; i++) { const a = W[Math.floor((i + .5) * W.length / n)]; L.push([Math.min(96, a[0] + 5), 'pdf'.includes(a[1]) ? 'w' : a[1]]); } return L.sort((a, b) => a[0] - b[0]); }
   // Находки делятся на всех, поэтому в большой компании патронов в них больше
   get plenty() { return 1 + .2 * Math.max(0, this.crew - 2); }
   // Врагов одновременно — не больше, чем тянет самый слабый телефон в комнате
@@ -224,7 +226,7 @@ export class Host extends Party {
   }
   tick() {
     const g = this.game, n = ++this.n, P = this.peers().filter(c => c.on && !c.busy); if (!P.length) { this.snd.length = this.clips.length = this.puffs.length = 0; return; }
-    const s = this.snapshot(); this.link.snap(s); if (this.snd.length || this.clips.length || this.puffs.length) { this.toIn({ t: 'ev', s: this.snd, a: this.clips, p: this.puffs }); this.snd = []; this.clips = []; this.puffs = []; }
+    const s = this.snapshot(); this.link.snap(s); if (this.snd.length || this.clips.length || this.puffs.length || this.lobs.length) { this.toIn({ t: 'ev', s: this.snd, a: this.clips, p: this.puffs, ...(this.lobs.length ? { b: this.lobs } : {}) }); this.snd = []; this.clips = []; this.puffs = []; this.lobs = []; }
     const S = g.S, all = this.dirtyAll; this.dirtyAll = 0; this.sec('doors', this.doors()); this.sec('drops', S.drops || []); this.sec('it', Object.values(g.items).map(i => i.mesh.visible ? 1 : 0).join('')); this.sec('col', this.moved()); if (all || n % 2) { this.sec('npc', g.npcs.map(q => [q.id, NAMES[q.id] || '', RIGS[q.id] || q.id, cm(q.x), cm(q.z), mr(q.rig.root.rotation.y), q.rig.sit ? 1 : 0, cm(q.rig.sitY || 0)])); this.dyns(); }
     const R = [() => { const f = { ...S.f }; for (const k of PF) delete f[k]; this.sec('f', f); }, () => this.sec('G', S.G), () => { if (!S.run) return; const { hist, plans, names, ...run } = S.run; this.sec('run', { ...run, hist: hist.slice(-6) }); }, () => { const T = L => (L || []).map(q => q[1] ? [q[0], cm(q[1].x), cm(q[1].y), cm(q[1].z)] : [q[0]]); if (!g.ch.eyes) return this.sec('obj', T(g.targets)); /* задача зависит от того, где стоит игрок */ for (const c of P) { const v = this.as(c, () => T(g.objectives())), k = JSON.stringify(v); if (c.ok !== k) { c.ok = k; this.to(c, { t: 'sec', n: 'obj', v }); } } }]; if (all) R.forEach(f => f()); else R[n % 4]();
     const turn = P.length > 3 ? 3 : 2; for (const c of P) { if (all || (n + c.k) % turn === 0) this.prompt(c); /* подсказки считаются по очереди: чем больше гостей, тем реже каждому */ c.ui.flush(); if (c.dirty) { c.dirty = 0; this.to(c, { t: 'inv', i: c.inv, s: c.seq, hp: c.P.hp }); } }
@@ -241,7 +243,7 @@ export class Host extends Party {
   snapshot() {
     const g = this.game, R = g.ride, D = g.def, i = g.S.inv, o = { t: Math.round(performance.now()), p: [], e: [], w: [Math.round(g.powT * 10), Math.round((g.engine || 0) * 100), Math.round((g.rpm || 0) * 100), Math.round(g.flick * 10), Math.round((g.trainDark || 0) * 10), Math.round((g.staticT || 0) * 10), cm(g.wind || 0), g.gust ? 1 : 0, Math.round((g.ch.haze?.(g) || 0) * 1000)] };
     for (const c of this.all) { if (!c.on || c.busy) continue; const P = c.P, gun = GUNS.indexOf(c === this.host ? i.cur || '' : c.inv.cur || ''); o.p.push([c.k, cm(P.x), cm(P.z), mr(P.yaw), mr(P.pitch), Math.ceil(P.hp), gun, (c === this.host ? g.w.ads > .5 : c.tr.last()?.[5]) ? 1 : 0, Math.ceil(c.left), c.away ? 1 : 0]); }
-    for (const e of g.enemies) { if (!e.alive && e.t > 2) continue; if (!e.nid) e.nid = ++this.nid; if (this.en.get(e.nid) !== e) this.en.set(e.nid, e); if (e.type === 'c') o.e.push([e.nid, 'c', e.slot, STATES.indexOf(e.state)]); else o.e.push([e.nid, e.type, cm(e.x), cm(e.z), mr(e.yaw), STATES.indexOf(e.state), Math.round(e.speed * 10), (e.seen > .15 ? 1 : 0) + (e.left ? 2 : 0) + (e.fall < 0 ? 4 : 0) + (e.sleep ? 8 : 0)]); }
+    for (const e of g.enemies) { if (!e.alive && e.t > 2) continue; if (!e.nid) e.nid = ++this.nid; if (this.en.get(e.nid) !== e) this.en.set(e.nid, e); if (e.type === 'c') o.e.push([e.nid, 'c', e.slot, STATES.indexOf(e.state)]); else o.e.push([e.nid, e.type, cm(e.x), cm(e.z), mr(e.yaw), STATES.indexOf(e.state), Math.round(e.speed * 10), (e.seen > .15 ? 1 : 0) + (e.left ? 2 : 0) + (e.fall < 0 ? 4 : 0) + (e.sleep ? 8 : 0) + (e.cold ? 16 : 0)]); }
     if (R) o.r = [R.in ? 1 : 0, cm(R.v), cm(R.s), R.d == null ? null : cm(R.d)]; if (D) o.d = [D.site ? 1 : 0, D.stall ? 1 : 0, Math.floor(D.p)]; if (g.lightTarget) o.l = g.lightTarget.map(v => Math.round(v * 100) / 100); if (g.shots.length) o.s = g.shots.slice(0, 3).map(q => [cm(q.x), cm(q.y), cm(q.z)]); if (g.flare) o.f = [cm(g.flare.x), cm(g.flare.y), cm(g.flare.z), Math.round(g.flare.t * 10)];
     if (g.phantoms.length) o.h = g.phantoms.map(p => [p.id ||= ++this.nid, p.rig.type, cm(p.x), cm(p.z), mr(p.rig.root.rotation.y), (p.stare ? 1 : 0) + (p.rig.sit ? 2 : 0) + (p.parent ? 4 : 0) + (p.still ? 8 : 0), cm(p.rig.root.scale.x), cm(p.lum ?? .05)]); const x = this.app.ghost(); if (x != null) o.g = cm(x); return o;
   }

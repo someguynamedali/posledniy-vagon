@@ -3,6 +3,7 @@
 import { MAT as M, dynGeo } from './gfx.js';
 import { SKINS, HAIRS, DYES, HIDES, decode, wear } from './looks.js';
 import { hide as tan, INK, GOLD, TAPE, FUR, IRON, HAZ, GUM } from './art.js';
+import { NEW_SK, brood } from './brood.js';
 // Кости: 0 таз, 1 грудь, 2 голова, 3/4 левая рука, 5/6 правая, 7/8/9 левая нога, 10/11/12 правая, 13 челюсть или веки, 14/15 кисти
 const sm = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }, mul = (t, k) => t.map(v => v * k), hash = n => { const s = Math.sin(n * 127.1) * 43758.5; return s - Math.floor(s); };
 const gs = (x, s) => Math.exp(-x * x / (s * s));
@@ -21,6 +22,7 @@ const SK = {
   kos: { hip: .82, hx: .085, l1: .38, l2: .36, spine: .99, neck: 1.325, nz: .005, sh: .165, shY: 1.25, a1: .26, a2: .235 },
   tim: { hip: .91, hx: .1, l1: .425, l2: .405, spine: 1.09, neck: 1.45, nz: .02, sh: .21, shY: 1.375, a1: .3, a2: .26 },
   zah: { hip: .9, hx: .1, l1: .42, l2: .4, spine: 1.08, neck: 1.44, nz: .025, sh: .21, shY: 1.36, a1: .3, a2: .26 },
+  ...NEW_SK,
   hero: { hip: .91, hx: .095, l1: .42, l2: .41, spine: 1.09, neck: 1.44, nz: .01, sh: .205, shY: 1.365, a1: .295, a2: .26 },
 };
 export function skel(t) { return SK[t]; }
@@ -342,11 +344,12 @@ const player = (b, k, q) => body(b, k, ({ W, on, torso, arm, leg, boot, paw, fac
 });
 // Модель по коду внешности: pl:<код>
 export function playerType(code) { const t = 'pl:' + wear(code); if (!MODEL[t]) { const q = decode(t.slice(3)); SK[t] = SK.hero; MODEL[t] = (b, k) => player(b, k, q); HUMAN.add(t); } return t; }
+Object.assign(MODEL, brood({ body, teeth, buttons, sm, mul, hash, gs }));
 const GEO = {};
 // Фигуры, которых на новой станции не будет, выгружаются из видеопамяти
 export function dropBody(t) { for (const g of GEO[t] || []) g?.dispose(); delete GEO[t]; }
 export function trimBodies(keep) { for (const id in GEO) if (!keep.includes(id)) { for (const g of GEO[id]) g?.dispose(); delete GEO[id]; } }
-SK.l.jy = .05; SK.r.jy = .06; SK.r.jz = -.01; for (const h of HUMAN) { SK[h].jy = .1275; SK[h].jz = .0755; }
+SK.g.jy = .05; SK.s.jy = .05; SK.z.jy = .062; SK.l.jy = .05; SK.r.jy = .06; SK.r.jz = -.01; for (const h of HUMAN) { SK[h].jy = .1275; SK[h].jz = .0755; }
 // Три вида фигуры: вблизи, в комнате, вдали. Дальний — силуэт без пальцев и пуговиц, но с теми же суставами
 const VIEW = [[1, 0, 0], [.5, 0, .006], [.3, .05, .016]];
 export function bodyPart(t, i) { const L = GEO[t] ||= []; if (!L[i]) { const g = L[i] = dynGeo(b => MODEL[t](b, SK[t]), ...VIEW[i]); g.boundingSphere.center.set(0, SK[t].neck * .55, 0); g.boundingSphere.radius = SK[t].neck * 1.25; if (bodies.live) bodies.late++; } return L[i]; }
