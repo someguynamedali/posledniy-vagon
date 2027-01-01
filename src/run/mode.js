@@ -33,9 +33,10 @@ export function attach(ch, run) {
   };
   const next = (g, p) => { const W = who(p); return !p.ill && p.step < W.tale.length && g.S.run.idx > (p.last ?? 0) ? W.tale[p.step] : null; };
   // Разговор в поезде: болезнь важнее всего, потом следующая глава истории, потом обычные слова
+  const owe = g => { const o = g.S.run?.owe; if (!o) return; delete g.S.run.owe; pay(g, o); save(g); }; // подарок за рассказ: обещан в сохранении, поэтому не пропадёт, если игру закрыть на полуслове
   const chat = (g, id) => {
     const S = g.S, p = isPax(g, id), W = who(p), a = W.w ? 'а' : ''; if (p.ill) { if (!S.inv.med) return [[1, p.ill > 2 ? 'Плохо мне. Если на той станции есть люди, я, пожалуй, сойду.' : 'Знобит. Ничего, посижу у печки.'], [0, 'Найду аптечку.']]; S.inv.med--; p.ill = 0; g.sound.play('heal'); g.ui.inv(g); g.ui.toast(`${W.n}: здоров${a}`); g.later(.1, () => save(g)); return [[0, 'Пейте. И не спорьте.'], [1, `Отпустило… Спасибо. Я уже ехать дальше не надеял${W.w ? 'ась' : 'ся'}.`]]; }
-    const t = next(g, p); if (t) { p.step++; p.last = S.run.idx; if (p.step >= W.tale.length) { const gift = { 1: { rare: 1 }, 2: { med: 1, rare: 1 }, 3: { rare: 1, ammo: 1 } }[FOLK[id]?.gift || 1]; g.later(t.reduce((a, l) => a + 1.4 + l[1].length * .062, 0), () => { pay(g, gift); save(g); }); S.run.gifts = [...(S.run.gifts || []), id]; } else g.later(.1, () => save(g)); return t; }
+    const t = next(g, p); if (t) { p.step++; p.last = S.run.idx; if (p.step >= W.tale.length) { const gift = { 1: { rare: 1 }, 2: { med: 1, rare: 1 }, 3: { rare: 1, ammo: 1 } }[FOLK[id]?.gift || 1]; S.run.owe = gift; g.later(t.reduce((a, l) => a + 1.4 + l[1].length * .062, 0), () => owe(g)); g.later(.1, () => save(g)); S.run.gifts = [...(S.run.gifts || []), id]; } else g.later(.1, () => save(g)); return t; }
     p.q = (p.q || 0) + 1; return [[1, W.idle[(p.q + S.run.idx) % W.idle.length]]];
   };
   ch.npcLabel = (g, n) => { const p = isPax(g, n.id); if (p && g.level.inTrain(n.x, 1, n.z)) return p.ill ? (g.S.inv.med ? `${NAMES[n.id]}: отдать аптечку` : `${NAMES[n.id]} болеет: нужна аптечка`) : next(g, p) ? `Выслушать: ${NAMES[n.id]}` : `${NAMES[n.id]}: перекинуться словом`; if (n.id === T().id && T().label) return T().label; if (nd.guest && n.id === nd.guest.id && !g.S.f.guest) return T().ask?.(g) || `Позвать в поезд: ${NAMES[n.id]}`; return `Поговорить: ${NAMES[n.id]}`; };
@@ -46,7 +47,7 @@ export function attach(ch, run) {
   const power = g => { const k = nd.pow === 'on' || nd.pow === 'task' && g.S.f.power ? 1 : 0; g.pow = g.powT = k; };
   ch.enter = g => {
     const S = g.S; people(g); const t = T(); own ||= { ...ch.talk }; if (t.talk) for (const id of Object.keys(t.names || { [t.id]: 1 })) ch.talk[id] = own[id] = g => t.talk(g, id); if (t.talk && nd.guest && nd.task === 'camp') ch.talk[nd.guest.id] = own[nd.guest.id] = g => t.talk(g, nd.guest.id);
-    power(g); g.lightTarget = null; flash = 0; if (S.menu) return; g.mask = ch.mute; ch.needNow(g); ch.seatAll(g); mount(g); cat(g);
+    power(g); g.lightTarget = null; flash = 0; if (S.menu) return; if (S.run.owe) g.later(2, () => owe(g)); g.mask = ch.mute; ch.needNow(g); ch.seatAll(g); mount(g); cat(g);
     if (S.ph === 'st') { credit(g); open(g); g.engine = S.f.ready ? 1 : 0; if (S.run.idx === 1 && g.once('go')) begin(g); } else { const n = [...S.spawned]; t.enter?.(g); S.spawned = n; g.npcs = g.npcs.filter(q => isPax(g, q.id) || (q.rig.dispose(), false)); road.enter(g, ch); }
   };
   // Первые минуты рейса: кто рядом, что делать
@@ -63,7 +64,7 @@ export function attach(ch, run) {
     const cure = has(run, 'med') || skill(run, 'medic'); for (const p of [...run.pax]) if (p.ill) { if (cure) { p.ill = 0; g.ui.toast(`${who(p).n}: на поправку`); } else if (++p.ill > 3) { run.pax = run.pax.filter(q => q !== p); run.lost++; drop(g, p); say(who(p).n, `Дальше я не поеду, сил нет. Тут, говорят, есть врач. Счастливой дороги.`); } }
     if (run.idx > 4 && !has(run, 'live') && !skill(run, 'cook') && !run.pax.some(p => p.ill) && r.ok({ snow: .3, rain: .24, storm: .24 }[nd.wx] || .12)) { const L = run.pax.filter(p => p.sk !== 'medic'); if (L.length) { const p = r.pick(L); p.ill = 1; say(who(p).n, 'Что-то меня знобит. Наверное, от окна надуло.'); } }
     // Попутчики выходят на своей станции и оставляют что-нибудь на память
-    for (const p of [...run.pax]) if (p.gen && --p.left <= 0) { run.pax = run.pax.filter(q => q !== p); drop(g, p); say(who(p).n, 'Моя станция. Возьмите, у меня второго не будет, но вам нужнее.'); const gift = r.pick([{ parts: 2 }, { med: 1 }, { ammo: 1 }, { rare: 1 }, { fuel: 1 }]); g.later(.5, () => pay(g, gift)); }
+    for (const p of [...run.pax]) if (p.gen && --p.left <= 0) { run.pax = run.pax.filter(q => q !== p); drop(g, p); say(who(p).n, 'Моя станция. Возьмите, у меня второго не будет, но вам нужнее.'); const gift = r.pick([{ parts: 2 }, { med: 1 }, { ammo: 1 }, { rare: 1 }, { fuel: 1 }]); pay(g, gift); }
     if (Math.floor(run.km / 100) > k0) { run.rare++; out.unshift({ say: ['Вы', `${Math.floor(run.km / 100) * 100} километров. На столбе чья-то гайка на верёвочке: «Проехавшим».`] }); g.ui.toast('Редкая деталь +1'); }
     g.credits = out; g.record(); g.ui.inv(g);
   };

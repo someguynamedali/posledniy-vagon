@@ -8,7 +8,7 @@ export class Input {
     window.addEventListener('touchstart', () => this.setTouch(true), { passive: true, capture: true });
     for (const t of ['gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(t, e => e.preventDefault());
     document.addEventListener('touchmove', e => { if (this.active && e.cancelable && !e.target.closest?.('.scroll')) e.preventDefault(); }, opt);
-    window.addEventListener('keydown', e => { if (!this.active) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.pressed.add(e.code); } this.setTouch(false); });
+    window.addEventListener('keydown', e => { if (!this.active) return; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (!e.repeat) { this.keys.add(e.code); this.pressed.add(e.code); } if (/^(Key|Digit|Arrow|Space|Shift|Control|Alt|Tab|Enter|Escape|Numpad)/.test(e.code)) this.setTouch(false); }); // громкость и кнопки гарнитуры — не клавиатура
     window.addEventListener('keyup', e => this.keys.delete(e.code)); window.addEventListener('blur', () => this.reset());
     document.addEventListener('mousemove', e => { if (!this.active || this.touch) return; if (this.locked || this.noLock >= 1) { if (Math.abs(e.movementX) < 300 && Math.abs(e.movementY) < 300) { this.lx += e.movementX; this.ly += e.movementY; } } });
     canvas.addEventListener('mousedown', e => { if (!this.active || this.touch) return; if (!this.locked && this.noLock < 1) { this.lock(); return; } if (e.button === 0 && !this.still) { this.fire = true; this.pressed.add('fire'); } if (e.button === 2) this.aimHeld = true; });
@@ -22,7 +22,7 @@ export class Input {
   unlock() { try { document.exitPointerLock?.(); } catch { } }
   // Меню закрылось: четверть секунды огня нет, чтобы нажатие на «Закрыть» не стало выстрелом
   calm() { this.quiet = performance.now() + 250; } get still() { return performance.now() < (this.quiet || 0); }
-  reset() { if ([...this.touches.values()].some(o => o.act === 'mic')) this.onMic?.(false); this.keys.clear(); this.pressed.clear(); this.fire = this.useHeld = this.aimHeld = false; this.mx = this.my = this.lx = this.ly = 0; this.touches.clear(); this.stick.classList.remove('on'); this.root.querySelectorAll('.btn.down').forEach(b => b.classList.remove('down')); }
+  reset() { if ([...this.touches.values()].some(o => o.act === 'mic')) this.onMic?.(false); this.keys.clear(); this.pressed.clear(); this.fire = this.useHeld = this.aimHeld = false; this.mx = this.my = this.lx = this.ly = 0; this.touches.clear(); this.stick.classList.remove('on', 'run'); this.root.querySelectorAll('.btn.down').forEach(b => b.classList.remove('down')); }
   ts(e) {
     if (!this.active) return; e.preventDefault(); const W = innerWidth;
     for (const t of e.changedTouches) {

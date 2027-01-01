@@ -18,7 +18,7 @@ export class Voice {
     app.input.onMic = v => this.press(v); const b = $('#rmTalk'); for (const [t, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false], ['pointerleave', false]]) b.addEventListener(t, e => { e.preventDefault(); if (v || this.held) this.press(v); });
     for (const q of ['#rmMic', '#paMic']) $(q).addEventListener('click', () => this.st === 'on' ? this.disable() : this.enable());
     addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat && this.keyOk()) this.press(true); }); addEventListener('keyup', e => { if (e.code === 'KeyB') this.press(false); }); addEventListener('blur', () => { if (this.held) this.press(false); });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.stream) { this.back = this.st === 'on'; this.release(); } } else if (this.back) { this.back = false; if (this.on) this.enable(true); } });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { if (this.stream) { this.back = this.st === 'on'; this.release(); if (this.back && this.on) this.app.net?.mic?.('off'); } } else if (this.back) { this.back = false; if (this.on) this.enable(true); } });
   }
   get hold() { return this.app.game.settings.vmode !== 'toggle'; } get talking() { return this.st === 'on' && (this.hold ? this.held : this.open); }
   keyOk() { return this.on && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || ''); }

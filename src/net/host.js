@@ -211,7 +211,7 @@ export class Host extends Party {
       case 'heal': if (i.med > 0) { i.med--; P.hp = Math.min(100, P.hp + g.cure()); } return;
       case 'hit': this.act(c, () => g.bash()); return;
       case 'bag': if (['equip', 'drop', 'put', 'get', 'give'].includes(o.w)) this.act(c, () => g.bag.do(o.w, { k: String(o.i), w1: o.w1 === 'g' ? 'g' : '', n: num(o.n, 0, 9999), s: o.s1 | 0, to: o.to | 0 })); return;
-      case 'throw': { const f = o.w === 'flare'; if (f ? !i.flares || g.flare : !i.bolts || c.throwCd > 0) return; if (f) i.flares--; else c.throwCd = 1.4; const v = o.v || []; g.shots.push({ kind: f ? 'flare' : 'bolt', x: P.x, y: 1.5, z: P.z, vx: num(v[0], -20, 20), vy: num(v[1], -20, 20), vz: num(v[2], -20, 20), t: 0, n: 0 }); g.sound.play(f ? 'flare' : 'swing', P); return; }
+      case 'throw': { const f = o.w === 'flare'; if (f ? !i.flares || g.flare || g.shots.some(q => q.kind === 'flare') : !i.bolts || c.throwCd > 0) return; if (f) i.flares--; else c.throwCd = 1.4; const v = o.v || []; g.shots.push({ kind: f ? 'flare' : 'bolt', x: P.x, y: 1.5, z: P.z, vx: num(v[0], -20, 20), vy: num(v[1], -20, 20), vz: num(v[2], -20, 20), t: 0, n: 0 }); g.sound.play(f ? 'flare' : 'swing', P); return; }
       case 'clip': this.clips.push([c.k, o.w, num(o.d, 0, 4)]); this.clip(c.k, o.w, num(o.d, 0, 4)); return;
     }
   }
